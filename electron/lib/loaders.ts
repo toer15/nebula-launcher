@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import type { Instance, LoaderOption, Progress } from '../../shared/types'
 import { downloadFile, fetchJson, fetchText } from './http'
 import { getManifest } from './mojang'
-import { clientJarPath, installVersion, isVersionInstalled } from './install'
+import { clientJarPath, installVersion, isVersionComplete } from './install'
 import { updateInstance } from './instances'
 import { metaDir, versionsDir } from './paths'
 import { getSettings } from './store'
@@ -246,7 +246,7 @@ export async function ensureModLoader(
     current: 0,
     total: 1,
   })
-  if (!(await isVersionInstalled(instance.mcVersion))) {
+  if (!(await isVersionComplete(instance.mcVersion))) {
     await installVersion(instance.mcVersion, { onProgress, concurrency: settings.downloadConcurrency })
   }
 
@@ -254,7 +254,9 @@ export async function ensureModLoader(
   const versionId = await installLoader(loader, instance.mcVersion, loaderVersion, (detail) =>
     onProgress({ stage: 'Installing mod loader', detail, current: 0, total: 1 }),
   )
-  if (!(await isVersionInstalled(versionId))) {
+  // Never skip because the version jar and JSON happen to exist: a loader
+  // install can stop after writing them but before its libraries are in place.
+  if (!(await isVersionComplete(versionId))) {
     await installVersion(versionId, {
       onProgress,
       concurrency: settings.downloadConcurrency,

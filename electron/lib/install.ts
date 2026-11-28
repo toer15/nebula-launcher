@@ -163,6 +163,50 @@ export async function isVersionInstalled(versionId: string): Promise<boolean> {
   return fs.existsSync(jar) && fs.existsSync(json)
 }
 
+/**
+ * A version is only complete when every library it needs (and its extracted
+ * natives) is on disk. A loader install that crashed after writing the version
+ * jar/JSON would otherwise look ready and then crash on launch.
+ */
+export async function isVersionComplete(versionId: string): Promise<boolean> {
+  if (!(await isVersionInstalled(versionId))) return false
+
+  let version: VersionJson
+  try {
+    version = await resolveVersion(versionId)
+  } catch {
+    return false
+  }
+
+  let needsNatives = false
+  for (const lib of version.libraries ?? []) {
+    if (!rulesAllow(lib.rules)) continue
+
+    const classifier = nativeClassifier(lib)
+    if (classifier) {
+      needsNatives = true
+      const native = lib.downloads?.classifiers?.[classifier]
+      if (native && !fs.existsSync(path.join(librariesDir(), native.path))) return false
+      continue
+    }
+
+    // Only require libraries the installer can actually fetch (mavenUrl uses
+    // the artifact URL or the repository URL), otherwise an entry with just a
+    // path would force a reinstall every time and never succeed.
+    const hasSource = Boolean(lib.downloads?.artifact?.url || lib.url)
+    if (!hasSource) continue
+    const target = libraryPath(lib)
+    if (target && !fs.existsSync(target)) return false
+  }
+
+  if (needsNatives) {
+    const extracted = nativesDir(versionId)
+    if (!fs.existsSync(extracted) || fs.readdirSync(extracted).length === 0) return false
+  }
+
+  return true
+}
+
 export async function versionInstalledSize(versionId: string): Promise<number> {
   const jar = clientJarPath(versionId)
   try {
