@@ -6,17 +6,20 @@ import {
   Clock,
   Flame,
   Layers,
+  Loader2,
   Package,
   Play,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
 } from 'lucide-react'
 import type { AppContext } from '../App'
 import type { MinecraftVersion } from '../types'
 import VersionCard, { hueFor, isPreRelease, typeLabel } from '../components/VersionCard'
 import VersionUninstallModal from '../components/VersionUninstallModal'
+import Modal from '../components/Modal'
 import heroArt from '../assets/hero.jpg'
 
 const PAGE = 60
@@ -74,6 +77,8 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
   const [busyId, setBusyId] = useState<string | null>(null)
   const [downloaded, setDownloaded] = useState<Set<string>>(new Set())
   const [uninstallId, setUninstallId] = useState<string | null>(null)
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const load = async (force = false) => {
     setLoading(true)
@@ -172,6 +177,20 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
   const playVersion = (version: MinecraftVersion) => {
     const instance = instanceFor(version.id)
     if (instance) ctx.navigate({ name: 'instance', id: instance.id })
+  }
+
+  const deleteInstance = async (id: string) => {
+    setDeleting(true)
+    try {
+      await window.nebula.instances.remove(id)
+      await ctx.refresh()
+      setDeleteId(null)
+      ctx.notify('Version deleted from your PC', 'success')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Could not delete that version', 'error')
+    } finally {
+      setDeleting(false)
+    }
   }
 
   return (
@@ -293,6 +312,17 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
                       }}
                     >
                       Manage
+                    </button>
+                    <button
+                      className="btn danger icon sm"
+                      title={`Delete ${instance.name} from your PC`}
+                      aria-label={`Delete ${instance.name} from your PC`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setDeleteId(instance.id)
+                      }}
+                    >
+                      <Trash2 size={13} />
                     </button>
                   </div>
                 </div>
@@ -421,6 +451,30 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
         Version data comes from the official Mojang version manifest. {typeLabel('release')} builds are stable;
         snapshots and pre-releases may be unstable.
       </p>
+
+      {deleteId && (
+        <Modal
+          title={`Delete ${ctx.instances.find((entry) => entry.id === deleteId)?.name ?? 'this version'}?`}
+          subtitle="The whole version folder — worlds, mods, resource packs, configs and backups — is permanently removed from your PC and from this launcher."
+          onClose={() => {
+            if (!deleting) setDeleteId(null)
+          }}
+          width={480}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setDeleteId(null)} disabled={deleting}>
+                Cancel
+              </button>
+              <button className="btn danger" onClick={() => void deleteInstance(deleteId)} disabled={deleting}>
+                {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={13} />}
+                Delete version
+              </button>
+            </>
+          }
+        >
+          <div className="hint">Nothing is deleted until you confirm.</div>
+        </Modal>
+      )}
 
       {uninstallId && (
         <VersionUninstallModal

@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ContentKind, InstalledContent } from '../../shared/types'
 import { gameDir } from './paths'
-import { addContent, readMeta, removeContentEntry } from './instances'
+import { addContent, readMeta, removeContentEntry, writeMeta } from './instances'
+import { addResourcePack } from './options'
 
 export function contentDir(instanceId: string, kind: ContentKind, world?: string): string {
   const base = gameDir(instanceId)
@@ -76,6 +77,47 @@ export function removeContent(instanceId: string, file: string): boolean {
 
 export function recordContent(instanceId: string, entry: InstalledContent): void {
   addContent(instanceId, entry)
+}
+
+/**
+ * Copies every mod, resource pack, shader pack and data pack installed in one
+ * version into another. Each version keeps its own files — nothing is moved
+ * out of the source version, and existing files in the destination are kept.
+ */
+export function copyContent(fromId: string, toId: string): number {
+  if (fromId === toId) return 0
+  const source = readMeta(fromId).content
+  const target = readMeta(toId)
+  let copied = 0
+
+  for (const entry of source) {
+    if (entry.kind === 'datapack' && entry.world && !fs.existsSync(path.join(gameDir(toId), 'saves', entry.world))) {
+      continue
+    }
+
+    const sourceDir = entryDir(fromId, entry)
+    const destDir = contentDir(toId, entry.kind, entry.world)
+    const enabled = path.join(sourceDir, entry.file)
+    const disabled = path.join(sourceDir, `${entry.file}.disabled`)
+    const from = fs.existsSync(enabled) ? enabled : fs.existsSync(disabled) ? disabled : null
+    if (!from) continue
+
+    const isEnabled = from === enabled
+    const dest = path.join(destDir, isEnabled ? entry.file : `${entry.file}.disabled`)
+    if (fs.existsSync(dest)) continue
+
+    fs.mkdirSync(destDir, { recursive: true })
+    fs.copyFileSync(from, dest)
+
+    if (!target.content.some((item) => item.file === entry.file && item.kind === entry.kind)) {
+      target.content.push({ ...entry, installedAt: Date.now() })
+    }
+    if (isEnabled && entry.kind === 'resourcepack' && !entry.world) addResourcePack(toId, entry.file)
+    copied++
+  }
+
+  writeMeta(toId, target)
+  return copied
 }
 
 export function dirSizeMb(instanceId: string): number {

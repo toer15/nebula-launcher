@@ -39,7 +39,7 @@ import {
 } from './lib/modrinth'
 import { installMrpack } from './lib/mrpack'
 import { createInstance, deleteInstance, duplicateInstance, getInstance, listInstances, readMeta, removeContentEntry, updateInstance } from './lib/instances'
-import { contentDir, listContent, recordContent, removeContent, toggleContent } from './lib/mods'
+import { contentDir, copyContent, listContent, recordContent, removeContent, toggleContent } from './lib/mods'
 import { ensureDirs, gameDir, instanceDir, instancesDir, luantiDir, metaDir, rootDir, versionsDir } from './lib/paths'
 import { getSettings, setSettings } from './lib/store'
 import {
@@ -168,6 +168,7 @@ export function registerIpc() {
   ipcMain.handle('instances:create', (_e, input: any) => createInstance(input))
   ipcMain.handle('instances:update', (_e, id: string, patch: any) => updateInstance(id, patch))
   ipcMain.handle('instances:remove', (_e, id: string) => deleteInstance(id))
+  ipcMain.handle('instances:copyContent', (_e, fromId: string, toId: string) => copyContent(fromId, toId))
   ipcMain.handle('instances:openFolder', async (_e, id: string) => {
     const dir = gameDir(id)
     fs.mkdirSync(dir, { recursive: true })

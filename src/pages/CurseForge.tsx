@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Download, Flame, Loader2, Search } from 'lucide-react'
+import { Check, Download, Flame, Loader2, Search, Trash2 } from 'lucide-react'
 import type { AppContext } from '../App'
-import type { CurseForgeCategory, CurseForgeKind, CurseForgeMod } from '../types'
+import type { CurseForgeCategory, CurseForgeKind, CurseForgeMod, Instance } from '../types'
 import { formatCount } from '../components/ContentCard'
+import Modal from '../components/Modal'
+import { installedPack, useInstalledContent } from '../lib/installed'
 
 const TABS: { kind: CurseForgeKind; label: string }[] = [
   { kind: 'mod', label: 'Mods' },
@@ -42,10 +44,12 @@ export default function CurseForge({
   const [versions, setVersions] = useState<string[]>([])
   const [categories, setCategories] = useState<CurseForgeCategory[]>([])
   const [busyId, setBusyId] = useState<number | null>(null)
+  const [removingPack, setRemovingPack] = useState<Instance | null>(null)
 
-  const installed = ctx.instances.filter((i) => i.installed)
-  const [targetId, setTargetId] = useState(installed[0]?.id ?? '')
+  const installedInstances = ctx.instances.filter((i) => i.installed)
+  const [targetId, setTargetId] = useState(installedInstances[0]?.id ?? '')
   const target = ctx.instances.find((i) => i.id === targetId)
+  const { installed, reload } = useInstalledContent(targetId)
 
   useEffect(() => {
     window.nebula.curseforge.versions().then(setVersions).catch(() => setVersions([]))
@@ -63,8 +67,8 @@ export default function CurseForge({
   }, [kind])
 
   useEffect(() => {
-    if (!target && installed[0]) setTargetId(installed[0].id)
-  }, [target, installed])
+    if (!target && installedInstances[0]) setTargetId(installedInstances[0].id)
+  }, [target, installedInstances])
 
   const search = useCallback(
     async (nextPage = 0) => {
@@ -115,6 +119,7 @@ export default function CurseForge({
         throw new Error(`No CurseForge build for ${target.mcVersion}${target.loader !== 'vanilla' ? ` · ${target.loader}` : ''}.`)
       }
       await window.nebula.curseforge.install(target.id, mod.id, file.id)
+      await reload()
       ctx.notify(`Installed ${mod.name} into ${target.name}`, 'success')
       ctx.refresh()
       ctx.refreshDownloads()
@@ -122,6 +127,53 @@ export default function CurseForge({
       ctx.notify(err?.message ?? 'Install failed', 'error')
     } finally {
       setBusyId(null)
+    }
+  }
+
+  const installPack = async (mod: CurseForgeMod) => {
+    setBusyId(mod.id)
+    try {
+      const files = mod.latestFiles?.length
+        ? [...mod.latestFiles].sort((a, b) => (Date.parse(b.fileDate) || 0) - (Date.parse(a.fileDate) || 0))
+        : await window.nebula.curseforge.files(mod.id, {})
+      const file = files[0]
+      if (!file) throw new Error('This modpack has no downloadable file.')
+      const instance = await window.nebula.curseforge.installPack(mod.id, file.id)
+      await ctx.refresh()
+      ctx.refreshDownloads()
+      ctx.notify(`${instance.name} created — finish the install from its page`, 'success')
+      ctx.navigate({ name: 'instance', id: instance.id })
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Modpack install failed', 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const remove = async (mod: CurseForgeMod) => {
+    const entry = installed[String(mod.id)]
+    if (!target || !entry) return
+    setBusyId(mod.id)
+    try {
+      await window.nebula.content.remove(target.id, entry.file)
+      await reload()
+      ctx.refresh()
+      ctx.notify(`Removed ${mod.name} from ${target.name}`, 'success')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Remove failed', 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const removePack = async (instance: Instance) => {
+    try {
+      await window.nebula.instances.remove(instance.id)
+      await ctx.refresh()
+      setRemovingPack(null)
+      ctx.notify(`${instance.name} deleted from your PC`, 'success')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Could not delete that modpack', 'error')
     }
   }
 
@@ -135,11 +187,11 @@ export default function CurseForge({
           <p>Search {TABS.find((t) => t.kind === kind)?.label.toLowerCase() ?? 'content'} and install straight into a version.</p>
         </div>
         <div className="spacer" />
-        {installed.length > 0 && (
+        {installedInstances.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>Install to</span>
             <select className="select" style={{ width: 220 }} value={targetId} onChange={(e) => setTargetId(e.target.value)}>
-              {installed.map((i) => (
+              {installedInstances.map((i) => (
                 <option key={i.id} value={i.id}>
                   {i.name} · {i.mcVersion}
                 </option>
@@ -225,55 +277,100 @@ export default function CurseForge({
         </div>
       ) : (
         <div className="content-grid">
-          {items.map((mod) => (
-            <div key={mod.id} className="content-card" onClick={() => ctx.navigate({ name: 'curseforgeProject', id: mod.id, kind })}>
-              {mod.logo ? (
-                <img className="icon" src={mod.logo} alt="" loading="lazy" />
-              ) : (
-                <div className="icon icon-fallback">
-                  <Flame size={22} />
-                </div>
-              )}
-              <div className="info" style={{ minWidth: 0 }}>
-                <div className="title-row">
-                  <b style={{ fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {mod.name}
-                  </b>
-                </div>
-                <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                  by {mod.authors[0]?.name ?? 'Unknown'}
-                </div>
-                <div className="desc" style={{ fontSize: 12, color: 'var(--text-2)', lineHeight: 1.45 }}>
-                  {mod.summary}
-                </div>
-                <div className="foot" style={{ marginTop: 2 }}>
-                  <span>
-                    <Download size={12} /> {formatCount(mod.downloadCount)}
-                  </span>
-                  {mod.categories.slice(0, 1).map((c) => (
-                    <span key={c}>{c}</span>
-                  ))}
-                </div>
-              </div>
-              <div className="install" onClick={(e) => e.stopPropagation()}>
-                {kind === 'modpack' ? (
-                  <button className="btn sm" onClick={() => ctx.navigate({ name: 'curseforgeProject', id: mod.id, kind })}>
-                    View
-                  </button>
+          {items.map((mod) => {
+            const contentEntry = installed[String(mod.id)]
+            const pack = kind === 'modpack' ? installedPack(ctx.instances, mod.id, 'curseforge') : null
+            const added = kind === 'modpack' ? Boolean(pack) : Boolean(contentEntry)
+            return (
+              <div
+                key={mod.id}
+                className={`content-card${added ? ' dimmed' : ''}`}
+                onClick={() => ctx.navigate({ name: 'curseforgeProject', id: mod.id, kind })}
+              >
+                {mod.logo ? (
+                  <img className="icon" src={mod.logo} alt="" loading="lazy" />
                 ) : (
-                  <button
-                    className="btn sm"
-                    disabled={busyId === mod.id || !target}
-                    title={target ? `Install into ${target.name}` : 'Install a version first'}
-                    onClick={() => install(mod)}
-                  >
-                    {busyId === mod.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                    Add
-                  </button>
+                  <div className="icon icon-fallback">
+                    <Flame size={22} />
+                  </div>
                 )}
+                <div className="info" style={{ minWidth: 0 }}>
+                  <div className="title-row">
+                    <b style={{ fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {mod.name}
+                    </b>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                    by {mod.authors[0]?.name ?? 'Unknown'}
+                  </div>
+                  <div className="desc" style={{ fontSize: 12, color: 'var(--text-2)', lineHeight: 1.45 }}>
+                    {mod.summary}
+                  </div>
+                  <div className="foot" style={{ marginTop: 2 }}>
+                    <span>
+                      <Download size={12} /> {formatCount(mod.downloadCount)}
+                    </span>
+                    {mod.categories.slice(0, 1).map((c) => (
+                      <span key={c}>{c}</span>
+                    ))}
+                  </div>
+                </div>
+                <div className="install" onClick={(e) => e.stopPropagation()}>
+                  {kind === 'modpack' ? (
+                    pack ? (
+                      <>
+                        <button className="btn sm added" disabled title={`Already added as ${pack.name}`}>
+                          <Check size={12} /> Added
+                        </button>
+                        <button
+                          className="btn danger sm"
+                          title="Delete this modpack from your PC"
+                          onClick={() => setRemovingPack(pack)}
+                        >
+                          <Trash2 size={12} /> Remove
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        className="btn primary sm"
+                        disabled={busyId === mod.id}
+                        title={`Install ${mod.name}`}
+                        onClick={() => installPack(mod)}
+                      >
+                        {busyId === mod.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
+                        Install pack
+                      </button>
+                    )
+                  ) : contentEntry ? (
+                    <>
+                      <button className="btn sm added" disabled title={`Already added to ${target?.name ?? 'this version'}`}>
+                        <Check size={12} /> Added
+                      </button>
+                      <button
+                        className="btn danger sm"
+                        disabled={busyId === mod.id}
+                        title={`Remove from ${target?.name ?? 'this version'}`}
+                        onClick={() => remove(mod)}
+                      >
+                        {busyId === mod.id ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
+                        Remove
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="btn sm"
+                      disabled={busyId === mod.id || !target}
+                      title={target ? `Install into ${target.name}` : 'Install a version first'}
+                      onClick={() => install(mod)}
+                    >
+                      {busyId === mod.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
+                      Add
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
@@ -289,6 +386,27 @@ export default function CurseForge({
             Next
           </button>
         </div>
+      )}
+
+      {removingPack && (
+        <Modal
+          title={`Delete ${removingPack.name}?`}
+          subtitle="The whole modpack version — its mods, worlds, configs and backups — is permanently removed from your PC and from this launcher."
+          onClose={() => setRemovingPack(null)}
+          width={480}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setRemovingPack(null)}>
+                Cancel
+              </button>
+              <button className="btn danger" onClick={() => void removePack(removingPack)}>
+                <Trash2 size={13} /> Delete modpack
+              </button>
+            </>
+          }
+        >
+          <div className="hint">Nothing is deleted until you confirm.</div>
+        </Modal>
       )}
     </div>
   )

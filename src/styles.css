@@ -420,6 +420,15 @@ textarea {
 .btn.danger:hover {
   background: rgba(239, 68, 68, 0.2);
 }
+.btn.added {
+  color: var(--muted);
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: default;
+}
+.btn.added:disabled {
+  opacity: 1;
+}
 .btn.icon {
   width: 34px;
   padding: 0;
@@ -805,6 +814,27 @@ textarea {
 .content-card .install {
   align-self: center;
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.content-card.dimmed {
+  opacity: 0.62;
+  background: rgba(255, 255, 255, 0.018);
+}
+.content-card.dimmed:hover {
+  opacity: 0.85;
+}
+.content-card.dimmed .icon {
+  filter: grayscale(0.85);
+}
+.pack-card.dimmed,
+.list-row.dimmed {
+  opacity: 0.62;
+}
+.pack-card.dimmed:hover,
+.list-row.dimmed:hover {
+  opacity: 0.85;
 }
 
 /* ---------------------------------------------------------------- modpack banners */

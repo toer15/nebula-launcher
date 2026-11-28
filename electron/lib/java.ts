@@ -153,7 +153,8 @@ export async function resolveJava(major: number, customPath?: string): Promise<J
   const runtimes = await listJava(customPath)
   const exact = runtimes.find((r) => r.major === major)
   if (exact) return exact
-  const newer = runtimes.filter((r) => r.major >= major).sort((a, b) => a.major - b.major)[0]
-  if (newer) return newer
+  // Old Minecraft/Forge versions require Java 8 (or 16/17) specifically. Using a
+  // newer installed runtime here makes those versions fail at launch, so fetch
+  // the exact major the version asks for when it is not installed.
   return downloadJava(major)
 }

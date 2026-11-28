@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Download, Loader2, Search } from 'lucide-react'
+import { Check, Download, Loader2, Search, Trash2 } from 'lucide-react'
 import type { AppContext } from '../App'
-import type { ModrinthSearchHit } from '../types'
+import type { InstalledContent, Instance, ModrinthSearchHit } from '../types'
 import ContentCard, { formatCount } from '../components/ContentCard'
+import Modal from '../components/Modal'
+import { installedPack } from '../lib/installed'
 import { installProjectToInstance } from '../lib/modrinth'
 
 const TABS = [
@@ -33,9 +35,11 @@ export default function Modrinth({
   const [loader, setLoader] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [page, setPage] = useState(0)
+  const [installed, setInstalled] = useState<Record<string, InstalledContent>>({})
+  const [removingPack, setRemovingPack] = useState<Instance | null>(null)
 
-  const installed = ctx.instances.filter((i) => i.installed)
-  const [targetId, setTargetId] = useState(targetInstanceId ?? installed[0]?.id ?? '')
+  const installedInstances = ctx.instances.filter((i) => i.installed)
+  const [targetId, setTargetId] = useState(targetInstanceId ?? installedInstances[0]?.id ?? '')
   const target = ctx.instances.find((i) => i.id === targetId)
 
   useEffect(() => {
@@ -43,8 +47,27 @@ export default function Modrinth({
   }, [targetInstanceId])
 
   useEffect(() => {
-    if (!target && installed[0]) setTargetId(installed[0].id)
-  }, [target, installed])
+    if (!target && installedInstances[0]) setTargetId(installedInstances[0].id)
+  }, [target, installedInstances])
+
+  const loadInstalled = useCallback(async () => {
+    if (!targetId) {
+      setInstalled({})
+      return
+    }
+    try {
+      const list = await window.nebula.content.list(targetId)
+      const map: Record<string, InstalledContent> = {}
+      for (const entry of list) if (entry.projectId) map[entry.projectId] = entry
+      setInstalled(map)
+    } catch {
+      setInstalled({})
+    }
+  }, [targetId])
+
+  useEffect(() => {
+    void loadInstalled()
+  }, [loadInstalled])
 
   const search = useCallback(
     async (nextPage = 0) => {
@@ -84,6 +107,28 @@ export default function Modrinth({
   }, [search])
 
   const install = async (hit: ModrinthSearchHit) => {
+    if (kind === 'modpack') {
+      setBusyId(hit.project_id)
+      try {
+        const versions = await window.nebula.modrinth.versions(hit.project_id, {})
+        const version = versions.find((v) => v.files.some((f) => f.filename.endsWith('.mrpack'))) ?? versions[0]
+        if (!version) throw new Error('This modpack has no downloadable version.')
+        const instance = await window.nebula.modpack.install(
+          hit.project_id,
+          version.id,
+          hit.title,
+          hit.icon_url ?? undefined,
+        )
+        await ctx.refresh()
+        ctx.notify(`Created ${hit.title} — installing files…`, 'success')
+        ctx.install(instance.id)
+      } catch (err: any) {
+        ctx.notify(err?.message ?? 'Modpack install failed', 'error')
+      } finally {
+        setBusyId(null)
+      }
+      return
+    }
     if (!target) {
       ctx.notify('Install a version first, then add content to it.', 'error')
       return
@@ -94,12 +139,40 @@ export default function Modrinth({
         gameVersion: gameVersion || undefined,
         loader: loader || undefined,
       })
+      await loadInstalled()
       ctx.notify(`Installed ${hit.title} into ${target.name}`, 'success')
       ctx.refresh()
     } catch (err: any) {
       ctx.notify(err?.message ?? 'Install failed', 'error')
     } finally {
       setBusyId(null)
+    }
+  }
+
+  const remove = async (hit: ModrinthSearchHit) => {
+    const entry = installed[hit.project_id]
+    if (!target || !entry) return
+    setBusyId(hit.project_id)
+    try {
+      await window.nebula.content.remove(target.id, entry.file)
+      await loadInstalled()
+      ctx.refresh()
+      ctx.notify(`Removed ${hit.title} from ${target.name}`, 'success')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Remove failed', 'error')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const removePack = async (instance: Instance) => {
+    try {
+      await window.nebula.instances.remove(instance.id)
+      await ctx.refresh()
+      setRemovingPack(null)
+      ctx.notify(`${instance.name} deleted from your PC`, 'success')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Could not delete that modpack', 'error')
     }
   }
 
@@ -116,11 +189,11 @@ export default function Modrinth({
           <p>Discover amazing Minecraft content — install straight into a version.</p>
         </div>
         <div className="spacer" />
-        {installed.length > 0 && (
+        {installedInstances.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>Install to</span>
             <select className="select" style={{ width: 220 }} value={targetId} onChange={(e) => setTargetId(e.target.value)}>
-              {installed.map((i) => (
+              {installedInstances.map((i) => (
                 <option key={i.id} value={i.id}>
                   {i.name} · {i.mcVersion}
                 </option>
@@ -191,25 +264,72 @@ export default function Modrinth({
         </div>
       ) : (
         <div className="content-grid">
-          {hits.map((hit) => (
-            <ContentCard
-              key={hit.project_id}
-              hit={hit}
-              busy={busyId === hit.project_id}
-              onOpen={() => ctx.openProject(hit.project_id, kind)}
-              action={
-                <button
-                  className="btn sm"
-                  onClick={() => install(hit)}
-                  disabled={busyId === hit.project_id || !target}
-                  title={target ? `Install into ${target.name}` : 'Install a version first'}
-                >
-                  {busyId === hit.project_id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                  Add
-                </button>
-              }
-            />
-          ))}
+          {hits.map((hit) => {
+            const pack = kind === 'modpack' ? installedPack(ctx.instances, hit.project_id) : null
+            const added = kind === 'modpack' ? Boolean(pack) : Boolean(installed[hit.project_id])
+            return (
+              <ContentCard
+                key={hit.project_id}
+                hit={hit}
+                busy={busyId === hit.project_id}
+                dimmed={added}
+                onOpen={() => ctx.openProject(hit.project_id, kind)}
+                action={
+                  kind === 'modpack' ? (
+                    pack ? (
+                      <>
+                        <button className="btn sm added" disabled title={`Already added as ${pack.name}`}>
+                          <Check size={12} /> Added
+                        </button>
+                        <button
+                          className="btn danger sm"
+                          title="Delete this modpack from your PC"
+                          onClick={() => setRemovingPack(pack)}
+                        >
+                          <Trash2 size={12} /> Remove
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        className="btn sm"
+                        onClick={() => install(hit)}
+                        disabled={busyId === hit.project_id}
+                        title="Install as its own version"
+                      >
+                        {busyId === hit.project_id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
+                        Install pack
+                      </button>
+                    )
+                  ) : added ? (
+                    <>
+                      <button className="btn sm added" disabled title={`Already added to ${target?.name ?? 'this version'}`}>
+                        <Check size={12} /> Added
+                      </button>
+                      <button
+                        className="btn danger sm"
+                        onClick={() => remove(hit)}
+                        disabled={busyId === hit.project_id || !target}
+                        title={`Remove from ${target?.name ?? 'this version'}`}
+                      >
+                        {busyId === hit.project_id ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
+                        Remove
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="btn sm"
+                      onClick={() => install(hit)}
+                      disabled={busyId === hit.project_id || !target}
+                      title={target ? `Install into ${target.name}` : 'Install a version first'}
+                    >
+                      {busyId === hit.project_id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
+                      Add
+                    </button>
+                  )
+                }
+              />
+            )
+          })}
         </div>
       )}
 
@@ -225,6 +345,27 @@ export default function Modrinth({
             Next
           </button>
         </div>
+      )}
+
+      {removingPack && (
+        <Modal
+          title={`Delete ${removingPack.name}?`}
+          subtitle="The whole modpack version — its mods, worlds, configs and backups — is permanently removed from your PC and from this launcher."
+          onClose={() => setRemovingPack(null)}
+          width={480}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setRemovingPack(null)}>
+                Cancel
+              </button>
+              <button className="btn danger" onClick={() => void removePack(removingPack)}>
+                <Trash2 size={13} /> Delete modpack
+              </button>
+            </>
+          }
+        >
+          <div className="hint">Nothing is deleted until you confirm.</div>
+        </Modal>
       )}
     </div>
   )

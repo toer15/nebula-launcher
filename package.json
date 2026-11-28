@@ -10,12 +10,14 @@
     "dev": "concurrently -k -n vite,electron -c cyan,magenta \"vite\" \"npm:dev:electron\"",
     "dev:electron": "wait-on tcp:127.0.0.1:5173 && npm run build:main && cross-env NODE_ENV=development electron .",
     "build:main": "node scripts/build-main.mjs",
+    "build:main:release": "cross-env NEBULA_REQUIRE_CLIENT_ID=1 node scripts/build-main.mjs",
     "build:renderer": "vite build",
     "build": "npm run build:main && npm run build:renderer",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.json --noEmit",
     "start": "npm run build && electron .",
     "site": "node site/server.mjs",
-    "dist": "npm run build && electron-builder --win"
+    "build:release": "npm run build:main:release && npm run build:renderer",
+    "dist": "npm run build:release && electron-builder --win"
   },
   "devDependencies": {
     "@fontsource-variable/inter": "^5.1.1",

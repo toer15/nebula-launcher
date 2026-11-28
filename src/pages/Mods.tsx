@@ -244,8 +244,9 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
                   >
                     <FolderOpen size={13} />
                   </button>
-                  <button className="btn ghost sm icon-btn danger" title="Remove" disabled={busy === id} onClick={() => remove(row)}>
+                  <button className="btn danger sm" title="Delete from this version and your PC" disabled={busy === id} onClick={() => remove(row)}>
                     {busy === id ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
+                    Delete
                   </button>
                 </div>
               </div>

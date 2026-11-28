@@ -72,10 +72,47 @@ async function installProfile(loader: 'fabric' | 'quilt', mcVersion: string, loa
   return id
 }
 
+/**
+ * Forge and NeoForge installers refuse to run unless the target looks like a
+ * real Minecraft directory. Nebula keeps its game files under `meta`, so give
+ * the installer the launcher profile file it expects before invoking it.
+ */
+function ensureLauncherProfiles() {
+  const file = path.join(metaDir(), 'launcher_profiles.json')
+  if (fs.existsSync(file)) return
+  fs.mkdirSync(metaDir(), { recursive: true })
+  fs.writeFileSync(
+    file,
+    JSON.stringify(
+      {
+        profiles: {},
+        settings: {},
+        version: 3,
+        launcherVersion: { name: 'Nebula Launcher', format: 21 },
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  )
+}
+
+function installerJavaMajor(mcVersion: string): number {
+  const match = /^1\.(\d+)(?:\.(\d+))?/.exec(mcVersion)
+  if (!match) return 21
+  const minor = Number(match[1])
+  const patch = Number(match[2] ?? 0)
+  if (minor > 20 || (minor === 20 && patch >= 5)) return 21
+  if (minor >= 18) return 17
+  if (minor === 17) return 16
+  return 8
+}
+
 async function runInstaller(
   jarUrl: string,
   fileName: string,
   expectedId: string,
+  mcVersion: string,
   onDetail?: (detail: string) => void,
 ): Promise<string> {
   const cacheDir = path.join(metaDir(), 'installers')
@@ -84,7 +121,8 @@ async function runInstaller(
   onDetail?.('Downloading loader installer…')
   await downloadFile(jarUrl, jar, { skipExisting: false })
 
-  const java = await resolveJava(17)
+  ensureLauncherProfiles()
+  const java = await resolveJava(installerJavaMajor(mcVersion))
   onDetail?.('Running loader installer…')
   try {
     await execFileAsync(java.path, ['-jar', jar, '--installClient', metaDir()], { timeout: 8 * 60 * 1000 })
@@ -118,12 +156,12 @@ export async function installLoader(
   if (loader === 'forge') {
     const id = `${mcVersion}-forge-${loaderVersion}`
     const url = `https://maven.minecraftforge.net/net/minecraftforge/forge/${mcVersion}-${loaderVersion}/forge-${mcVersion}-${loaderVersion}-installer.jar`
-    return runInstaller(url, `forge-${mcVersion}-${loaderVersion}-installer.jar`, id, onDetail)
+    return runInstaller(url, `forge-${mcVersion}-${loaderVersion}-installer.jar`, id, mcVersion, onDetail)
   }
   if (loader === 'neoforge') {
     const id = `neoforge-${loaderVersion}`
     const url = `https://maven.neoforged.net/releases/net/neoforged/neoforge/${loaderVersion}/neoforge-${loaderVersion}-installer.jar`
-    return runInstaller(url, `neoforge-${loaderVersion}-installer.jar`, id, onDetail)
+    return runInstaller(url, `neoforge-${loaderVersion}-installer.jar`, id, mcVersion, onDetail)
   }
   throw new Error(`Unsupported loader: ${loader}`)
 }

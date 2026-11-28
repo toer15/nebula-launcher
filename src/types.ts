@@ -75,6 +75,7 @@ export type NebulaApi = {
     remove: (id: string) => Promise<boolean>
     openFolder: (id: string, kind?: string) => Promise<boolean>
     duplicate: (id: string) => Promise<Instance | null>
+    copyContent: (fromId: string, toId: string) => Promise<number>
     export: (id: string) => Promise<string | null>
     stats: (id: string) => Promise<InstanceStats>
     changeLoader: (id: string, patch: Record<string, unknown>) => Promise<Instance | null>

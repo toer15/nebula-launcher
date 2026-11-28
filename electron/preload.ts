@@ -30,6 +30,7 @@ const api = {
     remove: (id: string) => invoke('instances:remove', id),
     openFolder: (id: string, kind?: string) => invoke('instances:openFolder', id, kind),
     duplicate: (id: string) => invoke('instance:duplicate', id),
+    copyContent: (fromId: string, toId: string) => invoke('instances:copyContent', fromId, toId),
     export: (id: string) => invoke('instance:export', id),
     stats: (id: string) => invoke('instance:stats', id),
     changeLoader: (id: string, patch: Record<string, unknown>) => invoke('instance:changeLoader', id, patch),

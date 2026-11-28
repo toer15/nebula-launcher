@@ -15,29 +15,40 @@ function loadEnvFile() {
     const match = trimmed.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/)
     if (!match) continue
 
-    const [, key, rawValue] = match
-    let value = rawValue.trim()
+    const [, key, raw] = match
+    let value = raw.trim()
     if (
       (value.startsWith('"') && value.endsWith('"')) ||
       (value.startsWith("'") && value.endsWith("'"))
     ) {
       value = value.slice(1, -1)
     }
+
     if (process.env[key] === undefined) process.env[key] = value
   }
 }
 
 loadEnvFile()
 
-const microsoftClientId = process.env.NEBULA_MICROSOFT_CLIENT_ID?.trim()
-if (!microsoftClientId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(microsoftClientId)) {
-  console.error(
-    'NEBULA_MICROSOFT_CLIENT_ID is required to build Nebula Launcher.\n' +
-      'Create a dedicated Microsoft Entra app registration that allows personal Microsoft\n' +
-      'accounts and public client (device-code) flows, then add its Application (client)\n' +
-      'ID to .env as NEBULA_MICROSOFT_CLIENT_ID=<client-id>. See .env.example.',
+const rawClientId = process.env.NEBULA_MICROSOFT_CLIENT_ID?.trim() ?? ''
+const clientIdValid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawClientId)
+
+// Release builds must ship a working sign-in; local dev builds may omit it.
+const requireClientId = process.env.NEBULA_REQUIRE_CLIENT_ID === '1' || process.env.NODE_ENV === 'production'
+
+if (!clientIdValid) {
+  if (requireClientId) {
+    console.error(
+      'NEBULA_MICROSOFT_CLIENT_ID is not set in .env.\n' +
+        'Nebula needs a dedicated Microsoft Entra app registration.\n' +
+        'See .env.example and the setup instructions.',
+    )
+    process.exit(1)
+  }
+  console.warn(
+    'NEBULA_MICROSOFT_CLIENT_ID is not set: building without Java account sign-in.\n' +
+      'Offline profiles still work. Set it in .env and rebuild to enable Microsoft sign-in.',
   )
-  process.exit(1)
 }
 
 const common = {
@@ -49,7 +60,7 @@ const common = {
   sourcemap: dev ? 'inline' : false,
   logLevel: 'info',
   define: {
-    __NEBULA_MICROSOFT_CLIENT_ID__: JSON.stringify(microsoftClientId),
+    __NEBULA_MICROSOFT_CLIENT_ID__: JSON.stringify(clientIdValid ? rawClientId : ''),
   },
 }
 

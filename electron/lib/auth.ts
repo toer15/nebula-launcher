@@ -22,6 +22,16 @@ export type DeviceCode = {
 // personal Microsoft accounts plus public client (device-code) flows.
 declare const __NEBULA_MICROSOFT_CLIENT_ID__: string
 export const MICROSOFT_CLIENT_ID = __NEBULA_MICROSOFT_CLIENT_ID__
+export const hasMicrosoftClientId = Boolean(MICROSOFT_CLIENT_ID)
+
+/** Development builds may omit the client ID; sign-in must fail clearly instead. */
+function requireMicrosoftClientId() {
+  if (!MICROSOFT_CLIENT_ID) {
+    throw new Error(
+      'This build has no Microsoft app client ID, so Java account sign-in is unavailable. Use an offline profile, or set NEBULA_MICROSOFT_CLIENT_ID in .env and rebuild.',
+    )
+  }
+}
 
 const DEVICE_CODE_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode'
 const TOKEN_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token'
@@ -61,12 +71,27 @@ export function emailVerifiedFromIdentityToken(idToken?: string): boolean {
 }
 
 export async function startDeviceFlow(): Promise<DeviceCode> {
+  requireMicrosoftClientId()
   const res = await fetch(DEVICE_CODE_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': UA },
     body: new URLSearchParams({ client_id: MICROSOFT_CLIENT_ID, scope: SCOPE }).toString(),
   })
-  if (!res.ok) throw new Error(`Java account sign-in could not start with Microsoft (${res.status}). Try again.`)
+  if (!res.ok) {
+    let detail = ''
+    try {
+      const body = (await res.json()) as { error?: string; error_description?: string }
+      detail = body.error_description ?? body.error ?? ''
+    } catch {
+      /* Microsoft did not return a JSON error */
+    }
+    const hint = detail.includes('AADSTS700016')
+      ? ' The launcher client ID is not registered for this Microsoft tenant.'
+      : ''
+    throw new Error(
+      `Java account sign-in could not start with Microsoft (${res.status}).${detail ? ` ${detail}` : ' Try again.'}${hint}`,
+    )
+  }
   return (await res.json()) as DeviceCode
 }
 
@@ -87,13 +112,19 @@ async function pollToken(deviceCode: string): Promise<TokenResponse> {
       grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
       device_code: deviceCode,
     }).toString(),
-  })
-  return (await res.json()) as TokenResponse
+  }).catch(() => null)
+  if (!res) throw new Error('Could not reach Microsoft to finish sign-in. Check your connection and try again.')
+  const body = (await res.json().catch(() => null)) as TokenResponse | null
+  if (!body) {
+    throw new Error(`Microsoft returned an unexpected response while finishing sign-in (${res.status}). Try again.`)
+  }
+  return body
 }
 
 export async function refreshMicrosoftToken(
   refreshToken: string,
 ): Promise<{ access_token: string; refresh_token?: string; id_token?: string }> {
+  requireMicrosoftClientId()
   const res = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': UA },
@@ -103,9 +134,15 @@ export async function refreshMicrosoftToken(
       refresh_token: refreshToken,
       scope: SCOPE,
     }).toString(),
-  })
-  if (!res.ok) throw new Error('Your Java account session expired. Log in again.')
-  const data = (await res.json()) as TokenResponse
+  }).catch(() => null)
+  if (!res) throw new Error('Could not reach Microsoft to refresh your session. Check your connection and try again.')
+  const data = (await res.json().catch(() => null)) as TokenResponse | null
+  if (!res.ok || !data) {
+    if (data?.error === 'invalid_grant' || data?.error === 'interaction_required') {
+      throw new Error('Your Java account session expired. Log in again from the Accounts tab.')
+    }
+    throw new Error(data?.error_description ?? `Microsoft refresh failed (${res.status}). Try again.`)
+  }
   if (!data.access_token) throw new Error('Java account sign-in returned no token. Log in again.')
   return { access_token: data.access_token, refresh_token: data.refresh_token, id_token: data.id_token }
 }
@@ -152,18 +189,28 @@ async function xsts(xblToken: string) {
 async function minecraftLogin(uhs: string, xstsToken: string) {
   const res = await fetch('https://api.minecraftservices.com/authentication/login_with_xbox', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': UA },
     body: JSON.stringify({ identityToken: `XBL3.0 x=${uhs};${xstsToken}` }),
   })
-  if (!res.ok) throw new Error(`Minecraft services login failed (${res.status}).`)
+  if (!res.ok) {
+    const body = await res.text().catch(() => '')
+    if (res.status === 403 && /app registration|unauthor|invalid app/i.test(body)) {
+      throw new Error(
+        'Minecraft rejected this launcher app registration. The Microsoft client ID must be approved by Mojang before Java account sign-in works. Use an offline profile until then.',
+      )
+    }
+    if (res.status === 401) throw new Error('Minecraft did not accept the Xbox sign-in. Log in again.')
+    throw new Error(`Minecraft services login failed (${res.status}).`)
+  }
   const data = (await res.json()) as { access_token: string }
   return data.access_token
 }
 
 async function minecraftProfile(accessToken: string) {
   const res = await fetch('https://api.minecraftservices.com/minecraft/profile', {
-    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json', 'User-Agent': UA },
   })
+  if (res.status === 401 || res.status === 403) throw new Error('Minecraft rejected the sign-in. Log in again.')
   if (res.status === 404) throw new Error('This account does not own Minecraft: Java Edition.')
   if (!res.ok) throw new Error(`Could not read Minecraft profile (${res.status}).`)
   const data = (await res.json()) as { id: string; name: string }

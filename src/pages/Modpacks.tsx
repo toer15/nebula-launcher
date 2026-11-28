@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Download, Loader2 } from 'lucide-react'
+import { Check, Download, Loader2, Trash2 } from 'lucide-react'
 import type { AppContext } from '../App'
-import type { ModrinthSearchHit } from '../types'
+import type { Instance, ModrinthSearchHit } from '../types'
 import { formatCount } from '../components/ContentCard'
+import Modal from '../components/Modal'
+import { installedPack } from '../lib/installed'
 import { timeAgo } from '../lib/modrinth'
 
 export default function Modpacks({ ctx, query }: { ctx: AppContext; query: string }) {
@@ -10,6 +12,7 @@ export default function Modpacks({ ctx, query }: { ctx: AppContext; query: strin
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [removingPack, setRemovingPack] = useState<Instance | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -53,6 +56,17 @@ export default function Modpacks({ ctx, query }: { ctx: AppContext; query: strin
     }
   }
 
+  const removePack = async (instance: Instance) => {
+    try {
+      await window.nebula.instances.remove(instance.id)
+      await ctx.refresh()
+      setRemovingPack(null)
+      ctx.notify(`${instance.name} deleted from your PC`, 'success')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Could not delete that modpack', 'error')
+    }
+  }
+
   return (
     <div>
       <div className="page-head">
@@ -76,36 +90,82 @@ export default function Modpacks({ ctx, query }: { ctx: AppContext; query: strin
         </div>
       ) : (
         <div className="pack-grid">
-          {packs.map((pack) => (
-            <div key={pack.project_id} className="pack-card" onClick={() => ctx.openProject(pack.project_id, 'modpack')}>
-              <div className="pack-banner">
-                {pack.icon_url ? <img src={pack.icon_url} alt="" /> : <div className="pack-fallback" />}
-              </div>
-              <div className="pack-body">
-                <b>{pack.title}</b>
-                <span>{pack.description}</span>
-                <div className="pack-foot">
-                  <span>
-                    <Download size={11} /> {formatCount(pack.downloads)}
-                  </span>
-                  <span>{pack.versions?.[0] ?? ''}</span>
+          {packs.map((pack) => {
+            const installedInstance = installedPack(ctx.instances, pack.project_id)
+            return (
+              <div
+                key={pack.project_id}
+                className={`pack-card${installedInstance ? ' dimmed' : ''}`}
+                onClick={() => ctx.openProject(pack.project_id, 'modpack')}
+              >
+                <div className="pack-banner">
+                  {pack.icon_url ? <img src={pack.icon_url} alt="" /> : <div className="pack-fallback" />}
                 </div>
-                <button
-                  className="btn primary sm"
-                  style={{ marginTop: 8 }}
-                  disabled={busyId === pack.project_id}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    install(pack)
-                  }}
-                >
-                  {busyId === pack.project_id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                  Install pack
-                </button>
+                <div className="pack-body">
+                  <b>{pack.title}</b>
+                  <span>{pack.description}</span>
+                  <div className="pack-foot">
+                    <span>
+                      <Download size={11} /> {formatCount(pack.downloads)}
+                    </span>
+                    <span>{pack.versions?.[0] ?? ''}</span>
+                  </div>
+                  {installedInstance ? (
+                    <div className="row" style={{ gap: 6, marginTop: 8 }}>
+                      <button className="btn sm added" disabled title={`Already added as ${installedInstance.name}`}>
+                        <Check size={12} /> Added
+                      </button>
+                      <button
+                        className="btn danger sm"
+                        title="Delete this modpack from your PC"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setRemovingPack(installedInstance)
+                        }}
+                      >
+                        <Trash2 size={12} /> Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      className="btn primary sm"
+                      style={{ marginTop: 8 }}
+                      disabled={busyId === pack.project_id}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        install(pack)
+                      }}
+                    >
+                      {busyId === pack.project_id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
+                      Install pack
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
+      )}
+
+      {removingPack && (
+        <Modal
+          title={`Delete ${removingPack.name}?`}
+          subtitle="The whole modpack version — its mods, worlds, configs and backups — is permanently removed from your PC and from this launcher."
+          onClose={() => setRemovingPack(null)}
+          width={480}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setRemovingPack(null)}>
+                Cancel
+              </button>
+              <button className="btn danger" onClick={() => void removePack(removingPack)}>
+                <Trash2 size={13} /> Delete modpack
+              </button>
+            </>
+          }
+        >
+          <div className="hint">Nothing is deleted until you confirm.</div>
+        </Modal>
       )}
     </div>
   )

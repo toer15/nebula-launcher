@@ -63,6 +63,9 @@ export default function CreateInstanceModal({
   const [busy, setBusy] = useState(false)
   const [loadingLoaders, setLoadingLoaders] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [copyFrom, setCopyFrom] = useState('')
+
+  const copySources = ctx.instances.filter((entry) => entry.installed)
 
   const groups = useMemo(
     () => versionGroups(versions, versionSearch, versionType),
@@ -125,6 +128,15 @@ export default function CreateInstanceModal({
         install: true,
       })
       if (instance) {
+        if (copyFrom) {
+          const count = await window.nebula.instances.copyContent(copyFrom, instance.id)
+          ctx.notify(
+            count > 0
+              ? `Added ${count} item${count === 1 ? '' : 's'} from ${copySources.find((entry) => entry.id === copyFrom)?.name ?? 'that version'}`
+              : 'That version had nothing to copy',
+            count > 0 ? 'success' : 'info',
+          )
+        }
         onClose()
         ctx.navigate({ name: 'instance', id: instance.id })
       }
@@ -251,6 +263,22 @@ export default function CreateInstanceModal({
               ))}
             </select>
           )}
+        </div>
+      )}
+      {copySources.length > 0 && (
+        <div className="field">
+          <label>Add everything you had</label>
+          <select className="select" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+            <option value="">Nothing — start with empty folders</option>
+            {copySources.map((source) => (
+              <option key={source.id} value={source.id}>
+                {source.name} · {source.mcVersion}
+              </option>
+            ))}
+          </select>
+          <p className="hint" style={{ marginTop: 6 }}>
+            Copies every mod, resource pack, shader pack and data pack from that version into this new one. This version keeps its own separate copies.
+          </p>
         </div>
       )}
     </Modal>

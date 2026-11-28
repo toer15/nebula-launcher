@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Download, ExternalLink, Loader2 } from 'lucide-react'
+import { ArrowLeft, Check, Download, ExternalLink, Loader2, Trash2 } from 'lucide-react'
 import type { AppContext } from '../App'
-import type { ModrinthProject, ModrinthVersion } from '../types'
+import type { Instance, ModrinthProject, ModrinthVersion } from '../types'
 import { formatCount } from '../components/ContentCard'
-import { installProjectToInstance, timeAgo } from '../lib/modrinth'
+import Modal from '../components/Modal'
+import { installedPack, useInstalledContent } from '../lib/installed'
+import { timeAgo } from '../lib/modrinth'
 
 function sanitize(html: string) {
   return html
@@ -20,8 +22,12 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [targetId, setTargetId] = useState(ctx.instances.filter((i) => i.installed)[0]?.id ?? '')
+  const [removingPack, setRemovingPack] = useState<Instance | null>(null)
 
   const target = ctx.instances.find((i) => i.id === targetId)
+  const { installed, reload } = useInstalledContent(targetId)
+  const entry = installed[id]
+  const pack = kind === 'modpack' ? installedPack(ctx.instances, id, 'modrinth') : null
 
   useEffect(() => {
     let cancelled = false
@@ -45,6 +51,26 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
   }, [id])
 
   const install = async (version: ModrinthVersion) => {
+    if (kind === 'modpack') {
+      setBusy(version.id)
+      try {
+        const instance = await window.nebula.modpack.install(
+          id,
+          version.id,
+          project?.title ?? version.name,
+          project?.icon_url ?? undefined,
+        )
+        await ctx.refresh()
+        ctx.notify(`${instance.name} created — installing files…`, 'success')
+        ctx.navigate({ name: 'instance', id: instance.id })
+        ctx.install(instance.id)
+      } catch (err: any) {
+        ctx.notify(err?.message ?? 'Modpack install failed', 'error')
+      } finally {
+        setBusy(null)
+      }
+      return
+    }
     if (!target) {
       ctx.notify('Install a version first', 'error')
       return
@@ -52,12 +78,39 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
     setBusy(version.id)
     try {
       await window.nebula.content.install(target.id, id, version.id)
+      await reload()
       ctx.notify(`Installed ${project?.title} into ${target.name}`, 'success')
       ctx.refresh()
     } catch (err: any) {
       ctx.notify(err?.message ?? 'Install failed', 'error')
     } finally {
       setBusy(null)
+    }
+  }
+
+  const remove = async () => {
+    if (!target || !entry) return
+    setBusy(entry.versionId || 'remove')
+    try {
+      await window.nebula.content.remove(target.id, entry.file)
+      await reload()
+      ctx.refresh()
+      ctx.notify(`Removed ${project?.title} from ${target.name}`, 'success')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Remove failed', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const removePack = async (instance: Instance) => {
+    try {
+      await window.nebula.instances.remove(instance.id)
+      await ctx.refresh()
+      setRemovingPack(null)
+      ctx.notify(`${instance.name} deleted from your PC`, 'success')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Could not delete that modpack', 'error')
     }
   }
 
@@ -152,29 +205,92 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
                 ))}
               </select>
             )}
+            <div className="hint" style={{ marginTop: 10 }}>
+              {kind === 'modpack'
+                ? 'Modpacks install as their own version, with all their mods included.'
+                : `Files are added to ${target?.name ?? 'this version'} only.`}
+            </div>
           </div>
 
           <div className="card">
             <h3 style={{ margin: '0 0 12px', fontSize: 14 }}>Versions</h3>
+            {pack && (
+              <div className="row" style={{ gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+                <span className="badge installed">
+                  <Check size={11} /> Added as {pack.name}
+                </span>
+                <button className="btn danger sm" onClick={() => setRemovingPack(pack)}>
+                  <Trash2 size={12} /> Remove
+                </button>
+              </div>
+            )}
             <div className="list">
-              {versions.slice(0, 12).map((version) => (
-                <div key={version.id} className="list-row">
-                  <div className="info">
-                    <b>{version.name}</b>
-                    <span>
-                      {version.game_versions.slice(0, 3).join(', ')} · {version.loaders.join(', ')} · {timeAgo(version.date_published)}
-                    </span>
+              {versions.slice(0, 12).map((version) => {
+                const added = kind === 'modpack' ? Boolean(pack) : Boolean(entry)
+                const matchesEntry = entry?.versionId === version.id
+                return (
+                  <div key={version.id} className={`list-row${added ? ' dimmed' : ''}`}>
+                    <div className="info">
+                      <b>{version.name}</b>
+                      <span>
+                        {version.game_versions.slice(0, 3).join(', ')} · {version.loaders.join(', ')} · {timeAgo(version.date_published)}
+                      </span>
+                    </div>
+                    {kind === 'modpack' ? (
+                      added ? (
+                        <button className="btn sm added" disabled>
+                          <Check size={12} /> Added
+                        </button>
+                      ) : (
+                        <button className="btn sm" disabled={busy === version.id} onClick={() => install(version)}>
+                          {busy === version.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
+                          Install pack
+                        </button>
+                      )
+                    ) : matchesEntry ? (
+                      <div className="row" style={{ gap: 6 }}>
+                        <button className="btn sm added" disabled>
+                          <Check size={12} /> Added
+                        </button>
+                        <button className="btn danger sm" disabled={busy === version.id} onClick={remove}>
+                          {busy === version.id ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
+                          Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <button className="btn sm" disabled={busy === version.id} onClick={() => install(version)}>
+                        {busy === version.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
+                        {added ? 'Switch' : 'Install'}
+                      </button>
+                    )}
                   </div>
-                  <button className="btn sm" disabled={busy === version.id} onClick={() => install(version)}>
-                    {busy === version.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                    Install
-                  </button>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
         </div>
       </div>
+
+      {removingPack && (
+        <Modal
+          title={`Delete ${removingPack.name}?`}
+          subtitle="The whole modpack version — its mods, worlds, configs and backups — is permanently removed from your PC and from this launcher."
+          onClose={() => setRemovingPack(null)}
+          width={480}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setRemovingPack(null)}>
+                Cancel
+              </button>
+              <button className="btn danger" onClick={() => void removePack(removingPack)}>
+                <Trash2 size={13} /> Delete modpack
+              </button>
+            </>
+          }
+        >
+          <div className="hint">Nothing is deleted until you confirm.</div>
+        </Modal>
+      )}
     </div>
   )
 }

@@ -14,14 +14,17 @@ export default function ContentCard({
   onOpen,
   action,
   busy,
+  dimmed,
 }: {
   hit: ModrinthSearchHit
   onOpen: () => void
   action?: ReactNode
   busy?: boolean
+  /** Greys the card out while keeping it clickable, e.g. when already added. */
+  dimmed?: boolean
 }) {
   return (
-    <div className="content-card" onClick={onOpen}>
+    <div className={`content-card${dimmed ? ' dimmed' : ''}`} onClick={onOpen}>
       {hit.icon_url ? (
         <img className="icon" src={hit.icon_url} alt="" loading="lazy" />
       ) : (

@@ -148,6 +148,8 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
   const [draft, setDraft] = useState<Instance | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [copyOpen, setCopyOpen] = useState(false)
+  const [copyFrom, setCopyFrom] = useState('')
 
   const [content, setContent] = useState<InstalledContent[]>([])
   const [stats, setStats] = useState<InstanceStats | null>(null)
@@ -354,6 +356,24 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
     ctx.navigate({ name: 'modrinth', kind, targetInstanceId: id })
   }
 
+  const copyEverything = () =>
+    act('copy-all', async () => {
+      if (!copyFrom) {
+        ctx.notify('Pick a version to copy from', 'error')
+        return
+      }
+      const count = await window.nebula.instances.copyContent(copyFrom, id)
+      await loadContent()
+      await loadStats()
+      setCopyOpen(false)
+      ctx.notify(
+        count > 0
+          ? `Added ${count} item${count === 1 ? '' : 's'} from ${ctx.instances.find((entry) => entry.id === copyFrom)?.name ?? 'that version'}`
+          : 'That version had nothing new to add',
+        count > 0 ? 'success' : 'info',
+      )
+    })
+
   const importContent = (kind: InstallableKind) =>
     act(`import-${kind}`, async () => {
       const imported = await window.nebula.content.importFile(
@@ -462,6 +482,14 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
             </button>
             <button className="btn ghost sm" onClick={() => window.nebula.content.openFolder(id, kind)}>
               <FolderOpen size={13} /> Open folder
+            </button>
+            <button
+              className="btn ghost sm"
+              onClick={() => setCopyOpen(true)}
+              disabled={ctx.instances.length <= 1}
+              title="Copy every mod, resource pack, shader and data pack from another version into this one"
+            >
+              <Copy size={13} /> Add everything you had
             </button>
             <button className="btn primary sm" onClick={() => addContent(kind)}>
               <Plus size={13} /> Add from Modrinth
@@ -579,8 +607,8 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                     })
                   }
                 />
-                <button className="btn ghost icon sm" title="Remove" onClick={() => removeContent(item)}>
-                  <Trash2 size={13} />
+                <button className="btn danger sm" title="Remove from this version" onClick={() => removeContent(item)}>
+                  <Trash2 size={13} /> Remove
                 </button>
               </div>
             ))}
@@ -1913,6 +1941,44 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
             </div>
           </div>
         </div>
+      )}
+
+      {copyOpen && (
+        <Modal
+          title="Add everything you had"
+          subtitle={`Copy every mod, resource pack, shader pack and data pack from another version into ${instance.name}.`}
+          onClose={() => setCopyOpen(false)}
+          width={480}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setCopyOpen(false)} disabled={busy === 'copy-all'}>
+                Cancel
+              </button>
+              <button className="btn primary" onClick={copyEverything} disabled={!copyFrom || busy === 'copy-all'}>
+                {busy === 'copy-all' ? <Loader2 size={14} className="spin" /> : <Copy size={14} />}
+                Add everything
+              </button>
+            </>
+          }
+        >
+          <div className="field">
+            <label>Copy from</label>
+            <select className="select" value={copyFrom} onChange={(event) => setCopyFrom(event.target.value)}>
+              <option value="">Choose a version…</option>
+              {ctx.instances
+                .filter((entry) => entry.id !== id)
+                .map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.name} · {entry.mcVersion}
+                    {entry.installed ? '' : ' · not installed'}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <p className="hint">
+            This version keeps its own separate copies — the other version is not changed. Files that already exist here are left alone.
+          </p>
+        </Modal>
       )}
 
       {confirm && (
