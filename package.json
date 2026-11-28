@@ -1,6 +1,6 @@
 {
   "name": "nebula-launcher",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Nebula Launcher — a professional Minecraft launcher with Modrinth integration",
   "main": "dist-electron/main.cjs",
   "author": "Tommy",

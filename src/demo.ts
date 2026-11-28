@@ -357,7 +357,7 @@ function mapDemoServer(raw: any): LuantiServer | null {
   }
 }
 
-let demoUpdateState: UpdateState = { status: 'idle', currentVersion: '1.3.0-demo' }
+let demoUpdateState: UpdateState = { status: 'idle', currentVersion: '1.4.0-demo' }
 const emitDemoUpdate = (patch: Partial<UpdateState>) => {
   demoUpdateState = { ...demoUpdateState, ...patch }
   listeners.updates.forEach((fn) => fn(demoUpdateState))
@@ -611,7 +611,7 @@ export function installDemoBridge() {
 
   const api = {
     info: async () => ({
-      appVersion: '1.3.0-demo',
+      appVersion: '1.4.0-demo',
       platform: 'browser',
       userData: 'Preview mode — run `npm run dev` for the real launcher',
       totalInstances: demoInstances.length,
@@ -1404,8 +1404,8 @@ export function installDemoBridge() {
         const total = 82_472_756
         emitDemoUpdate({
           status: 'available',
-          availableVersion: '1.3.0',
-          releaseName: 'Nebula Launcher 1.3.0',
+          availableVersion: '1.4.0',
+          releaseName: 'Nebula Launcher 1.4.0',
           releaseNotes: '• Automatic GitHub updates in the launcher\n• Faster instance loading\n• Bug fixes',
           checkedAt: Date.now(),
           percent: 0,

@@ -21,7 +21,7 @@ const OFFICIAL_BASE = 'https://api.curseforge.com/v1'
 // CurseForge's official API requires a key. This public mirror serves the
 // same read-only catalog endpoints, so browsing works without an account.
 const PUBLIC_BASE = 'https://api.curse.tools/v1'
-const UA = 'NebulaLauncher/1.3.0'
+const UA = 'NebulaLauncher/1.4.0'
 export const GAME_ID = 432
 
 export const CLASS_IDS = {

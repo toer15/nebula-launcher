@@ -5,7 +5,7 @@ import type { CurrentSkin, SkinEntry, SkinModel, SkinPage } from '../../shared/t
 import { activeMinecraftToken, activeProfile, activeStoredAccount, setSkin, syncActiveProfile } from './accounts'
 import { rootDir } from './paths'
 
-const UA = 'NebulaLauncher/1.3.0'
+const UA = 'NebulaLauncher/1.4.0'
 const MINESKIN = 'https://api.mineskin.org/v2'
 const TEXTURES = 'https://textures.minecraft.net/texture/'
 

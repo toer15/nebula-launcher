@@ -3,10 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Account, AccountProfile, SkinModel } from '../../shared/types'
 import {
+  MICROSOFT_CLIENT_ID,
   emailFromIdentityToken,
   emailVerifiedFromIdentityToken,
   exchangeMicrosoftToken,
-  isLegacyMicrosoftClient,
   refreshMicrosoftToken,
 } from './auth'
 import type { AuthProfile } from './launch'
@@ -40,7 +40,7 @@ type LiveMinecraftProfile = {
 
 const TOKEN_TTL = 1000 * 60 * 60 * 12
 const PROFILE_TTL = 1000 * 45
-const UA = 'NebulaLauncher/1.3.0'
+const UA = 'NebulaLauncher/1.4.0'
 
 const file = () => path.join(rootDir(), 'accounts.json')
 
@@ -222,7 +222,12 @@ async function freshMicrosoftToken(account: StoredAccount): Promise<string> {
 
   if (cachedValid && !backfillPending) return account.accessToken as string
 
-  if (!account.refreshToken || !account.clientId) {
+  if (account.clientId !== MICROSOFT_CLIENT_ID) {
+    if (cachedValid) return account.accessToken as string
+    throw new Error('Your Java account sign-in changed. Log in again from the Accounts tab.')
+  }
+
+  if (!account.refreshToken) {
     if (cachedValid) return account.accessToken as string
     throw new Error('Your Java account session expired. Log in again from the Accounts tab.')
   }
@@ -234,7 +239,7 @@ async function freshMicrosoftToken(account: StoredAccount): Promise<string> {
   const task = (async () => {
     let refreshed: { access_token: string; refresh_token?: string; id_token?: string }
     try {
-      refreshed = await refreshMicrosoftToken(account.clientId as string, account.refreshToken as string)
+      refreshed = await refreshMicrosoftToken(account.refreshToken as string)
     } catch {
       if (cachedValid) {
         // Record the attempt so a claim-less account is not retried until this
@@ -245,10 +250,7 @@ async function freshMicrosoftToken(account: StoredAccount): Promise<string> {
       throw new Error('Your Java account session expired. Log in again from the Accounts tab.')
     }
 
-    const profile = await exchangeMicrosoftToken(
-      refreshed.access_token,
-      isLegacyMicrosoftClient(account.clientId),
-    )
+    const profile = await exchangeMicrosoftToken(refreshed.access_token)
     const email = emailFromIdentityToken(refreshed.id_token) ?? account.email
     const emailVerified = emailVerifiedFromIdentityToken(refreshed.id_token) || account.emailVerified === true
     const accessTokenAt = Date.now()
@@ -261,6 +263,7 @@ async function freshMicrosoftToken(account: StoredAccount): Promise<string> {
             accessTokenAt,
             emailCheckedTokenAt: accessTokenAt,
             refreshToken: refreshed.refresh_token ?? a.refreshToken,
+            clientId: MICROSOFT_CLIENT_ID,
             username: profile.username,
             uuid: profile.uuid,
             email,

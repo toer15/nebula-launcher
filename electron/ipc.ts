@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import type { ContentKind, DownloadItem, Instance, InstalledContent, Progress } from '../shared/types'
 import {
-  DEFAULT_MICROSOFT_CLIENT_ID,
+  MICROSOFT_CLIENT_ID,
   loginWithMicrosoft,
   startDeviceFlow,
   type DeviceCode,
@@ -78,7 +78,7 @@ import { checkForUpdates, downloadUpdate, getUpdateState, installUpdate } from '
 
 const installs = new Map<string, AbortController>()
 const processes = new Map<string, { child: ChildProcess; startedAt: number }>()
-const UA = 'NebulaLauncher/1.3.0'
+const UA = 'NebulaLauncher/1.4.0'
 
 function progressToDownload(id: string, progress: Progress) {
   updateDownload(id, {
@@ -712,15 +712,11 @@ export function registerIpc() {
     return account
   })
 
-  ipcMain.handle('accounts:microsoftStart', () => startDeviceFlow(DEFAULT_MICROSOFT_CLIENT_ID))
+  ipcMain.handle('accounts:microsoftStart', () => startDeviceFlow())
 
   ipcMain.handle('accounts:microsoftComplete', async (_e, deviceCode: DeviceCode) => {
-    const { profile, refreshToken } = await loginWithMicrosoft(
-      DEFAULT_MICROSOFT_CLIENT_ID,
-      deviceCode,
-      () => {},
-    )
-    const account = upsertMicrosoft(profile, refreshToken, DEFAULT_MICROSOFT_CLIENT_ID)
+    const { profile, refreshToken } = await loginWithMicrosoft(deviceCode, () => {})
+    const account = upsertMicrosoft(profile, refreshToken, MICROSOFT_CLIENT_ID)
     setSettings({ username: profile.username })
     await syncActiveProfile()
     invalidateProfile()

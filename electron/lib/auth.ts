@@ -16,24 +16,19 @@ export type DeviceCode = {
   message: string
 }
 
-// The official Minecraft launcher's public client ID keeps sign-in working
-// without asking every user to register their own Azure application. It is
-// public and widely used by community launchers, but Microsoft could revoke it.
-export const DEFAULT_MICROSOFT_CLIENT_ID = '00000000402b5328'
-const LIVE_DEVICE_CODE_URL = 'https://login.live.com/oauth20_connect.srf'
-const LIVE_TOKEN_URL = 'https://login.live.com/oauth20_token.srf'
-const LIVE_SCOPE = 'service::user.auth.xboxlive.com::MBI_SSL'
-const V2_DEVICE_CODE_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode'
-const V2_TOKEN_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token'
+// This is injected at build time by scripts/build-main.mjs from
+// NEBULA_MICROSOFT_CLIENT_ID. It is the public Application (client) ID of the
+// dedicated Nebula Launcher app registration, and the registration must allow
+// personal Microsoft accounts plus public client (device-code) flows.
+declare const __NEBULA_MICROSOFT_CLIENT_ID__: string
+export const MICROSOFT_CLIENT_ID = __NEBULA_MICROSOFT_CLIENT_ID__
+
+const DEVICE_CODE_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode'
+const TOKEN_URL = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token'
 // openid/profile/email let us read the Microsoft account email from the id_token
 // so the account menu can show it without a second consent screen.
-const V2_SCOPE = 'XboxLive.signin offline_access openid profile email'
-const UA = 'NebulaLauncher/1.3.0'
-
-/** Legacy Live tokens use t=, while Azure AD v2 tokens use d=. */
-export function isLegacyMicrosoftClient(clientId?: string): boolean {
-  return clientId === DEFAULT_MICROSOFT_CLIENT_ID
-}
+const SCOPE = 'XboxLive.signin offline_access openid profile email'
+const UA = 'NebulaLauncher/1.4.0'
 
 function decodeJwtPayload(token?: string): Record<string, any> | null {
   if (!token) return null
@@ -65,14 +60,11 @@ export function emailVerifiedFromIdentityToken(idToken?: string): boolean {
   return Boolean(claims.email || claims.preferred_username) && claims.email_verified !== false
 }
 
-export async function startDeviceFlow(clientId: string): Promise<DeviceCode> {
-  const legacy = isLegacyMicrosoftClient(clientId)
-  const body = new URLSearchParams({ client_id: clientId, scope: legacy ? LIVE_SCOPE : V2_SCOPE })
-  if (legacy) body.set('response_type', 'device_code')
-  const res = await fetch(legacy ? LIVE_DEVICE_CODE_URL : V2_DEVICE_CODE_URL, {
+export async function startDeviceFlow(): Promise<DeviceCode> {
+  const res = await fetch(DEVICE_CODE_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': UA },
-    body: body.toString(),
+    body: new URLSearchParams({ client_id: MICROSOFT_CLIENT_ID, scope: SCOPE }).toString(),
   })
   if (!res.ok) throw new Error(`Java account sign-in could not start with Microsoft (${res.status}). Try again.`)
   return (await res.json()) as DeviceCode
@@ -86,12 +78,12 @@ type TokenResponse = {
   error_description?: string
 }
 
-async function pollToken(clientId: string, deviceCode: string): Promise<TokenResponse> {
-  const res = await fetch(isLegacyMicrosoftClient(clientId) ? LIVE_TOKEN_URL : V2_TOKEN_URL, {
+async function pollToken(deviceCode: string): Promise<TokenResponse> {
+  const res = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': UA },
     body: new URLSearchParams({
-      client_id: clientId,
+      client_id: MICROSOFT_CLIENT_ID,
       grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
       device_code: deviceCode,
     }).toString(),
@@ -100,18 +92,16 @@ async function pollToken(clientId: string, deviceCode: string): Promise<TokenRes
 }
 
 export async function refreshMicrosoftToken(
-  clientId: string,
   refreshToken: string,
 ): Promise<{ access_token: string; refresh_token?: string; id_token?: string }> {
-  const legacy = isLegacyMicrosoftClient(clientId)
-  const res = await fetch(legacy ? LIVE_TOKEN_URL : V2_TOKEN_URL, {
+  const res = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': UA },
     body: new URLSearchParams({
-      client_id: clientId,
+      client_id: MICROSOFT_CLIENT_ID,
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
-      scope: legacy ? LIVE_SCOPE : V2_SCOPE,
+      scope: SCOPE,
     }).toString(),
   })
   if (!res.ok) throw new Error('Your Java account session expired. Log in again.')
@@ -120,7 +110,7 @@ export async function refreshMicrosoftToken(
   return { access_token: data.access_token, refresh_token: data.refresh_token, id_token: data.id_token }
 }
 
-async function xboxLive(msAccessToken: string, legacy = false) {
+async function xboxLive(msAccessToken: string) {
   const res = await fetch('https://user.auth.xboxlive.com/user/authenticate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-xbl-contract-version': '1', Accept: 'application/json' },
@@ -128,7 +118,7 @@ async function xboxLive(msAccessToken: string, legacy = false) {
       Properties: {
         AuthMethod: 'RPS',
         SiteName: 'user.auth.xboxlive.com',
-        RpsTicket: `${legacy ? 't' : 'd'}=${msAccessToken}`,
+        RpsTicket: `d=${msAccessToken}`,
       },
       RelyingParty: 'http://auth.xboxlive.com',
       TokenType: 'JWT',
@@ -181,8 +171,8 @@ async function minecraftProfile(accessToken: string) {
 }
 
 /** Turn a Microsoft access token into a Minecraft profile + services token. */
-export async function exchangeMicrosoftToken(msAccessToken: string, legacy = false): Promise<AuthProfile> {
-  const xbl = await xboxLive(msAccessToken, legacy)
+export async function exchangeMicrosoftToken(msAccessToken: string): Promise<AuthProfile> {
+  const xbl = await xboxLive(msAccessToken)
   const x = await xsts(xbl.token)
   const mcToken = await minecraftLogin(x.uhs, x.token)
   const profile = await minecraftProfile(mcToken)
@@ -195,7 +185,6 @@ export async function exchangeMicrosoftToken(msAccessToken: string, legacy = fal
 }
 
 export async function loginWithMicrosoft(
-  clientId: string,
   deviceCode: DeviceCode,
   onStatus: (status: string) => void,
 ): Promise<{ profile: AuthProfile; refreshToken: string | null; email?: string }> {
@@ -204,7 +193,7 @@ export async function loginWithMicrosoft(
 
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, interval))
-    const token = await pollToken(clientId, deviceCode.device_code)
+    const token = await pollToken(deviceCode.device_code)
     if (token.error === 'authorization_pending') {
       onStatus('Waiting for you to approve the sign-in…')
       continue
@@ -219,7 +208,7 @@ export async function loginWithMicrosoft(
     if (!token.access_token) throw new Error('Java account sign-in did not return an access token.')
 
     onStatus('Authenticating with Xbox Live…')
-    const profile = await exchangeMicrosoftToken(token.access_token, isLegacyMicrosoftClient(clientId))
+    const profile = await exchangeMicrosoftToken(token.access_token)
     const email = emailFromIdentityToken(token.id_token)
 
     return {
