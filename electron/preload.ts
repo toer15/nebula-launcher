@@ -47,6 +47,15 @@ const api = {
     download: (major: number) => invoke('java:download', major),
     onProgress: (cb: (payload: any) => void) => subscribe('java:progress', cb),
   },
+  luanti: {
+    status: () => invoke('luanti:status'),
+    servers: () => invoke('luanti:servers'),
+    install: () => invoke('luanti:install'),
+    choose: () => invoke('luanti:choose'),
+    openFolder: () => invoke('luanti:openFolder'),
+    launch: (opts: Record<string, unknown>) => invoke('luanti:launch', opts),
+    onProgress: (cb: (payload: any) => void) => subscribe('luanti:progress', cb),
+  },
   modrinth: {
     search: (params: Record<string, unknown>) => invoke('modrinth:search', params),
     project: (id: string) => invoke('modrinth:project', id),

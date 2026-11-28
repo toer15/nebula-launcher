@@ -19,6 +19,8 @@ const DEFAULTS: Settings = {
   theme: 'nebula',
   reduceMotion: false,
   curseforgeApiKey: '',
+  luantiPath: '',
+  luantiPlayerName: 'Player',
 }
 
 let cache: Settings | null = null

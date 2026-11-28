@@ -67,7 +67,7 @@ export default function UpdateNotice({ ctx }: { ctx: AppContext }) {
           </>
         )}
         {state.status === 'downloaded' && (
-          <p>Restart Nebula to install the update. Your instances, accounts and settings stay exactly as they are.</p>
+          <p>Restart Nebula to install the update. Your versions, accounts and settings stay exactly as they are.</p>
         )}
         {state.status === 'available' && <p>Preparing the automatic download from GitHub…</p>}
       </div>

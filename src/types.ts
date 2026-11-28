@@ -20,6 +20,9 @@ import type {
   LoaderOption,
   LogContent,
   LogSummary,
+  LuantiInstallProgress,
+  LuantiServerList,
+  LuantiStatus,
   MinecraftVersion,
   ModrinthProject,
   ModrinthSearchHit,
@@ -88,6 +91,15 @@ export type NebulaApi = {
     list: () => Promise<JavaRuntime[]>
     download: (major: number) => Promise<JavaRuntime>
     onProgress: (cb: (payload: { major: number; percent: number; detail: string; error?: string }) => void) => () => void
+  }
+  luanti: {
+    status: () => Promise<LuantiStatus>
+    servers: () => Promise<LuantiServerList>
+    install: () => Promise<LuantiStatus>
+    choose: () => Promise<LuantiStatus>
+    openFolder: () => Promise<boolean>
+    launch: (opts: { address: string; port: number; name: string; password?: string }) => Promise<{ ok: boolean; pid?: number }>
+    onProgress: (cb: (payload: LuantiInstallProgress) => void) => () => void
   }
   modrinth: {
     search: (params: Record<string, unknown>) => Promise<ModrinthSearchResult>

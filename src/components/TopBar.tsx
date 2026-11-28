@@ -14,13 +14,15 @@ export default function TopBar({
   const { route, navigate } = ctx
 
   const placeholder =
-    route.name === 'modrinth'
-      ? 'Search Modrinth…'
-      : route.name === 'versions' || route.name === 'instances'
-        ? 'Search Minecraft versions…'
-        : route.name === 'modpacks'
-          ? 'Search modpacks…'
-          : 'Search versions, mods, modpacks…'
+    route.name === 'luanti'
+      ? 'Search Luanti servers…'
+      : route.name === 'modrinth'
+        ? 'Search Modrinth…'
+        : route.name === 'versions'
+          ? 'Search Minecraft versions…'
+          : route.name === 'modpacks'
+            ? 'Search modpacks…'
+            : 'Search versions, mods, modpacks…'
 
   return (
     <header className="topbar">
@@ -34,17 +36,19 @@ export default function TopBar({
         />
       </div>
       <div className="spacer" />
-      <button
-        className="btn primary"
-        onClick={() => {
-          if (route.name === 'modrinth' || route.name === 'modpacks') navigate({ name: 'modrinth', kind: 'mod' })
-          else ctx.openCreate()
-        }}
-      >
-        <Plus size={15} />
-        New Instance
-      </button>
-      <AccountMenu ctx={ctx} />
+      {route.name !== 'luanti' && (
+        <button
+          className="btn primary"
+          onClick={() => {
+            if (route.name === 'modrinth' || route.name === 'modpacks') navigate({ name: 'modrinth', kind: 'mod' })
+            else ctx.openCreate()
+          }}
+        >
+          <Plus size={15} />
+          New Version
+        </button>
+      )}
+      {route.name !== 'luanti' && <AccountMenu ctx={ctx} />}
     </header>
   )
 }

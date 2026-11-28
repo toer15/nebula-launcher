@@ -17,8 +17,11 @@ import { contentDir } from './mods'
 import { gameDir } from './paths'
 import { getSettings } from './store'
 
-const BASE = 'https://api.curseforge.com/v1'
-const UA = 'NebulaLauncher/1.1.3'
+const OFFICIAL_BASE = 'https://api.curseforge.com/v1'
+// CurseForge's official API requires a key. This public mirror serves the
+// same read-only catalog endpoints, so browsing works without an account.
+const PUBLIC_BASE = 'https://api.curse.tools/v1'
+const UA = 'NebulaLauncher/1.2.0'
 export const GAME_ID = 432
 
 export const CLASS_IDS = {
@@ -47,33 +50,41 @@ const SORTS: Record<string, number> = {
   downloads: 6,
 }
 
+function configuredApiKey(): string {
+  return ((getSettings().curseforgeApiKey || '').trim() || (process.env.CURSEFORGE_API_KEY || '').trim())
+}
+
 export function curseforgeStatus(): CurseForgeStatus {
-  const fromSettings = (getSettings().curseforgeApiKey || '').trim()
-  if (fromSettings) return { configured: true, source: 'settings' }
-  if ((process.env.CURSEFORGE_API_KEY || '').trim()) return { configured: true, source: 'environment' }
+  const key = configuredApiKey()
+  if (key) {
+    return { configured: true, source: (getSettings().curseforgeApiKey || '').trim() ? 'settings' : 'environment' }
+  }
   return {
-    configured: false,
-    message: 'CurseForge needs a free API key. Create one at console.curseforge.com and paste it below.',
+    configured: true,
+    source: 'proxy',
+    message: 'CurseForge browsing uses a public catalog mirror — no account or API key needed.',
   }
 }
 
-function apiKey(): string {
-  const fromSettings = (getSettings().curseforgeApiKey || '').trim()
-  if (fromSettings) return fromSettings
-  const fromEnv = (process.env.CURSEFORGE_API_KEY || '').trim()
-  if (fromEnv) return fromEnv
-  throw new Error('Add a CurseForge API key in Settings → Downloads to browse CurseForge.')
-}
-
-async function requestFull<T>(endpoint: string): Promise<T> {
-  const res = await fetch(`${BASE}${endpoint}`, {
-    headers: { 'x-api-key': apiKey(), Accept: 'application/json', 'User-Agent': UA },
+async function requestFull<T>(endpoint: string, publicOnly = false): Promise<T> {
+  const key = publicOnly ? '' : configuredApiKey()
+  const res = await fetch(`${key ? OFFICIAL_BASE : PUBLIC_BASE}${endpoint}`, {
+    headers: {
+      Accept: 'application/json',
+      'User-Agent': UA,
+      ...(key ? { 'x-api-key': key } : {}),
+    },
   })
-  if (res.status === 403) {
-    throw new Error('CurseForge rejected the API key. Check it in Settings → Downloads.')
+  if (key && !publicOnly && (res.status === 401 || res.status === 403)) {
+    // Keep browsing even if a saved key was revoked or expired.
+    return requestFull<T>(endpoint, true)
   }
   if (!res.ok) {
-    throw new Error(`CurseForge request failed (${res.status}).`)
+    throw new Error(
+      key
+        ? `CurseForge request failed (${res.status}).`
+        : `The public CurseForge catalog is unavailable right now (${res.status}). Try again shortly.`,
+    )
   }
   return (await res.json()) as T
 }

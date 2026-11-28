@@ -110,7 +110,7 @@ export default function CreateInstanceModal({
         ctx.navigate({ name: 'instance', id: instance.id })
       }
     } catch (err: any) {
-      setError(err?.message ?? 'Could not create instance')
+      setError(err?.message ?? 'Could not install this version')
     } finally {
       setBusy(false)
     }
@@ -118,7 +118,7 @@ export default function CreateInstanceModal({
 
   return (
     <Modal
-      title="Create instance"
+      title="Install a version"
       subtitle="Pick a Minecraft version and an optional mod loader."
       onClose={onClose}
       width={600}
@@ -129,7 +129,7 @@ export default function CreateInstanceModal({
           </button>
           <button className="btn primary" onClick={submit} disabled={busy || !mcVersion}>
             {busy ? <Loader2 size={14} className="spin" /> : null}
-            Create & install
+            Install
           </button>
         </>
       }
@@ -141,8 +141,8 @@ export default function CreateInstanceModal({
       )}
 
       <div className="field">
-        <label>Instance name</label>
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="My instance" />
+        <label>Name</label>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Minecraft 1.21.4" />
       </div>
 
       <div className="field">

@@ -31,16 +31,12 @@ export function findManagedJava(): JavaRuntime[] {
   if (!fs.existsSync(base)) return found
   for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
-    const candidates = [
-      path.join(base, entry.name, 'bin', JAVA_EXE),
-      path.join(base, entry.name, 'jre', 'bin', JAVA_EXE),
-    ]
-    for (const candidate of candidates) {
-      if (fs.existsSync(candidate)) {
-        const major = Number(entry.name.replace(/[^0-9]/g, '').slice(0, 2)) || 0
-        found.push({ path: candidate, major, version: entry.name, source: 'managed' })
-        break
-      }
+    // Adoptium archives contain a versioned folder such as
+    // jdk-21.0.13+2-jre/bin/java.exe, so look through the extracted tree.
+    const javaPath = findJavaIn(path.join(base, entry.name))
+    if (javaPath) {
+      const major = Number(entry.name.replace(/[^0-9]/g, '').slice(0, 2)) || 0
+      found.push({ path: javaPath, major, version: entry.name, source: 'managed' })
     }
   }
   return found
@@ -109,7 +105,20 @@ export async function downloadJava(major: number, onProgress?: (percent: number,
   const archive = path.join(javaDir(), `jre-${major}-download.zip`)
 
   onProgress?.(2, `Downloading Java ${major} runtime…`)
-  await downloadFile(asset.binary.package.link, archive, { skipExisting: false })
+  const archiveSize = asset.binary.package.size
+  let received = 0
+  let lastPercent = 2
+  await downloadFile(asset.binary.package.link, archive, {
+    skipExisting: false,
+    onBytes: (bytes) => {
+      received += bytes
+      if (!archiveSize) return
+      const percent = Math.min(60, 2 + Math.round((received / archiveSize) * 58))
+      if (percent === lastPercent) return
+      lastPercent = percent
+      onProgress?.(percent, `Downloading Java ${major} runtime…`)
+    },
+  })
 
   onProgress?.(60, 'Extracting Java runtime…')
   fs.rmSync(target, { recursive: true, force: true })
@@ -127,13 +136,15 @@ export async function downloadJava(major: number, onProgress?: (percent: number,
   return { ...info, source: 'managed' }
 }
 
-function findJavaIn(root: string): string | null {
+function findJavaIn(root: string, depth = 4): string | null {
+  if (!fs.existsSync(root)) return null
   const direct = path.join(root, 'bin', JAVA_EXE)
   if (fs.existsSync(direct)) return direct
+  if (depth <= 0) return null
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue
-    const candidate = path.join(root, entry.name, 'bin', JAVA_EXE)
-    if (fs.existsSync(candidate)) return candidate
+    const candidate = findJavaIn(path.join(root, entry.name), depth - 1)
+    if (candidate) return candidate
   }
   return null
 }

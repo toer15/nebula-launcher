@@ -46,7 +46,7 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
 
   const install = async (version: ModrinthVersion) => {
     if (!target) {
-      ctx.notify('Create an instance first', 'error')
+      ctx.notify('Install a version first', 'error')
       return
     }
     setBusy(version.id)
@@ -137,10 +137,10 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
             <h3 style={{ margin: '0 0 12px', fontSize: 14 }}>Install</h3>
             {ctx.instances.length === 0 ? (
               <div className="empty" style={{ padding: 20 }}>
-                <b>No instances</b>
-                <span>Create an instance to install this.</span>
+                <b>No versions</b>
+                <span>Install a version to add this.</span>
                 <button className="btn sm" onClick={() => ctx.openCreate()}>
-                  Create instance
+                  Install version
                 </button>
               </div>
             ) : (

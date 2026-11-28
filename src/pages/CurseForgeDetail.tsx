@@ -75,7 +75,7 @@ export default function CurseForgeDetail({
 
   const installFile = async (file: CurseForgeFile) => {
     if (!target) {
-      ctx.notify('Select an instance first.', 'error')
+      ctx.notify('Select a version first.', 'error')
       return
     }
     setBusy(file.id)
@@ -189,10 +189,10 @@ export default function CurseForgeDetail({
             <h3 style={{ margin: '0 0 12px', fontSize: 14 }}>Install</h3>
             {ctx.instances.length === 0 ? (
               <div className="empty" style={{ padding: 20 }}>
-                <b>No instances</b>
-                <span>Create an instance to install this.</span>
+                <b>No versions</b>
+                <span>Install a version to add this.</span>
                 <button className="btn sm" onClick={() => ctx.openCreate()}>
-                  Create instance
+                  Install version
                 </button>
               </div>
             ) : (
@@ -206,7 +206,7 @@ export default function CurseForgeDetail({
               </select>
             )}
             <div className="hint" style={{ marginTop: 10 }}>
-              Files are filtered to {target ? `${target.mcVersion}${target.loader !== 'vanilla' ? ` · ${target.loader}` : ''}` : 'this instance'}.
+              Files are filtered to {target ? `${target.mcVersion}${target.loader !== 'vanilla' ? ` · ${target.loader}` : ''}` : 'this version'}.
             </div>
           </div>
 

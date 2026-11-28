@@ -9,6 +9,7 @@ export const librariesDir = () => path.join(metaDir(), 'libraries')
 export const assetsDir = () => path.join(metaDir(), 'assets')
 export const instancesDir = () => path.join(rootDir(), 'instances')
 export const javaDir = () => path.join(rootDir(), 'java')
+export const luantiDir = () => path.join(rootDir(), 'luanti')
 export const settingsFile = () => path.join(rootDir(), 'settings.json')
 export const indexFile = () => path.join(instancesDir(), 'index.json')
 
@@ -25,7 +26,7 @@ export function metaFile(id: string) {
 }
 
 export function ensureDirs() {
-  for (const dir of [metaDir(), versionsDir(), librariesDir(), assetsDir(), instancesDir(), javaDir()]) {
+  for (const dir of [metaDir(), versionsDir(), librariesDir(), assetsDir(), instancesDir(), javaDir(), luantiDir()]) {
     fs.mkdirSync(dir, { recursive: true })
   }
 }

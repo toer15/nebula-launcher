@@ -93,31 +93,34 @@ export default function Downloads({ ctx }: { ctx: AppContext }) {
         <div className="empty">
           <b>Nothing here yet</b>
           <span>Installs, mod downloads and updates will show up as they run.</span>
-          <button className="btn sm" onClick={() => ctx.navigate({ name: 'instances' })}>
-            Browse instances
+          <button className="btn sm" onClick={() => ctx.navigate({ name: 'versions' })}>
+            Browse versions
           </button>
         </div>
       ) : (
         <div className="stack" style={{ gap: 10 }}>
           {visible.map((item) => {
             const percent = Math.round((item.progress || 0) * 100)
+            const statusIcon =
+              item.status === 'active' ? (
+                <Loader2 size={16} className="spin" />
+              ) : item.status === 'done' ? (
+                <Check size={16} />
+              ) : item.status === 'cancelled' ? (
+                <X size={16} />
+              ) : (
+                <AlertTriangle size={16} />
+              )
             return (
               <div key={item.id} className={`download-row ${item.status}`}>
-                <div className="download-icon">
-                  {item.status === 'active' ? (
-                    <Loader2 size={16} className="spin" />
-                  ) : item.status === 'done' ? (
-                    <Check size={16} />
-                  ) : item.status === 'cancelled' ? (
-                    <X size={16} />
-                  ) : (
-                    <AlertTriangle size={16} />
-                  )}
+                <div className={`download-icon${item.imageUrl ? ' has-art' : ''}`}>
+                  {item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" /> : statusIcon}
+                  {item.imageUrl && <span className={`download-state ${item.status}`}>{statusIcon}</span>}
                 </div>
 
                 <div className="download-body">
                   <div className="download-top">
-                    <b>{item.title}</b>
+                    <b title={item.title}>{item.title}</b>
                     <span className="download-kind">{KIND_LABEL[item.kind]}</span>
                     {item.status === 'active' && item.total > 0 && (
                       <span className="muted" style={{ fontSize: 11.5 }}>

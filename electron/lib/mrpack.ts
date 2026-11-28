@@ -6,7 +6,7 @@ import type { ContentKind, Progress } from '../../shared/types'
 import { downloadFile, runPool } from './http'
 import { gameDir } from './paths'
 import { addContent } from './instances'
-import { getVersion } from './modrinth'
+import { getProjects, getVersion } from './modrinth'
 
 type MrpackIndex = {
   formatVersion: number
@@ -29,6 +29,13 @@ export type ModpackResult = {
   loader: string
   loaderVersion?: string
   name: string
+}
+
+function parseModrinthDownload(url: string | undefined): { projectId: string; versionId: string } | null {
+  if (!url) return null
+  const match = url.match(/\/data\/([^/]+)\/versions\/([^/]+)(?:\/|$)/i)
+  if (!match) return null
+  return { projectId: match[1], versionId: match[2] }
 }
 
 export async function installMrpack(
@@ -101,17 +108,46 @@ export async function installMrpack(
     if (p.startsWith('datapacks/')) return 'datapack'
     return null
   }
-  for (const entry of files) {
+  const packFiles = files.flatMap((entry) => {
     const kind = kindFor(entry.path)
-    if (!kind) continue
     const file = entry.path.split('/').pop()
-    if (!file) continue
+    if (!kind || !file) return []
+    return [
+      {
+        entry,
+        kind,
+        file,
+        source: parseModrinthDownload(entry.downloads?.[0]),
+      },
+    ]
+  })
+
+  // Modrinth download URLs carry the project and version IDs. Resolve them
+  // once so pack files keep their real artwork and full project names.
+  const projectIds = [...new Set(packFiles.map((item) => item.source?.projectId).filter(Boolean))] as string[]
+  const projects = new Map<string, { id: string; title: string; icon_url: string | null }>()
+  if (projectIds.length > 0) {
+    onProgress({ stage: 'Reading mod details', detail: `${projectIds.length} projects`, current: 0, total: 1 })
+    for (let index = 0; index < projectIds.length; index += 100) {
+      try {
+        const resolved = await getProjects(projectIds.slice(index, index + 100))
+        for (const project of resolved) projects.set(project.id, project)
+      } catch {
+        // Pack installation should still succeed if artwork metadata is unavailable.
+      }
+    }
+  }
+
+  for (const { entry, kind, file, source } of packFiles) {
+    const project = source ? projects.get(source.projectId) : undefined
+    const fallbackTitle = file.replace(/\.(jar|zip)$/i, '')
     addContent(instanceId, {
       file,
-      projectId: '',
-      versionId,
-      title: file.replace(/\.(jar|zip)$/i, ''),
-      versionName: '',
+      projectId: project?.id ?? '',
+      versionId: source?.versionId ?? '',
+      title: project?.title ?? fallbackTitle,
+      versionName: fallbackTitle,
+      iconUrl: project?.icon_url ?? undefined,
       kind,
       enabled: true,
       installedAt: Date.now(),

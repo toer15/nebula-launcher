@@ -51,7 +51,7 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
 
   return (
     <div className="version-detail">
-      <button className="btn ghost sm" onClick={() => ctx.navigate({ name: 'instances' })} style={{ marginBottom: 16 }}>
+      <button className="btn ghost sm" onClick={() => ctx.navigate({ name: 'versions' })} style={{ marginBottom: 16 }}>
         <ArrowLeft size={14} /> Back
       </button>
 
@@ -124,9 +124,9 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
 
             <aside className="version-detail-side">
               <div className="version-detail-card">
-                <h3>
-                  <Boxes size={15} /> Create an instance
-                </h3>
+                                  <h3>
+                    <Boxes size={15} /> Install this version
+                  </h3>
                 <p>
                   Each version gets its own isolated game folder, so mods, worlds and settings never mix between
                   versions.
@@ -137,7 +137,7 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
                       className="btn primary"
                       onClick={() => ctx.navigate({ name: 'instance', id: instance.id })}
                     >
-                      <Play size={14} /> Open instance
+                      <Play size={14} /> Open version
                     </button>
                     <span className="muted">
                       {instance.installed
@@ -147,7 +147,7 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
                   </div>
                 ) : (
                   <button className="btn primary" onClick={() => ctx.openCreate(id)}>
-                    <Plus size={14} /> Create instance
+                    <Plus size={14} /> Install version
                   </button>
                 )}
               </div>
@@ -157,7 +157,7 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
                   <h3>
                     <Trash2 size={15} /> Downloaded files
                   </h3>
-                  <p>Remove this version’s game and loader files. Instances, worlds, mods and settings are kept.</p>
+                  <p>Remove this version’s game and loader files. Versions, worlds, mods and settings are kept.</p>
                   <button className="btn danger sm" onClick={() => setUninstallOpen(true)}>
                     <Trash2 size={13} /> Uninstall files
                   </button>

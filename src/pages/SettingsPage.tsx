@@ -42,8 +42,9 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
   const [section, setSection] = useState(initialSection ?? 'appearance')
   const [draft, setDraft] = useState(ctx.settings)
   const [java, setJava] = useState<JavaRuntime[]>([])
+  const [javaProgress, setJavaProgress] = useState<{ percent: number; detail: string } | null>(null)
+  const [javaError, setJavaError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [cfStatus, setCfStatus] = useState<{ configured: boolean; message?: string } | null>(null)
   const update = useUpdateState()
   const [checkingUpdate, setCheckingUpdate] = useState(false)
 
@@ -57,7 +58,27 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
 
   useEffect(() => {
     window.nebula.java.list().then(setJava).catch(() => setJava([]))
-    window.nebula.curseforge.status().then(setCfStatus).catch(() => setCfStatus(null))
+  }, [])
+
+  useEffect(() => {
+    return window.nebula.java.onProgress((payload) => {
+      if (payload?.error) {
+        setJavaError(payload.error)
+        setJavaProgress(null)
+        return
+      }
+      const percent = Number(payload?.percent) || 0
+      if (percent >= 100) {
+        setJavaError(null)
+        setJavaProgress(null)
+        window.nebula.java.list().then(setJava).catch(() => {})
+        return
+      }
+      setJavaProgress({
+        percent,
+        detail: payload?.detail || 'Installing Java…',
+      })
+    })
   }, [])
 
   const save = async (patch: Partial<typeof draft>) => {
@@ -70,16 +91,35 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
 
   const downloadJava = async () => {
     setBusy(true)
+    setJavaError(null)
+    setJavaProgress({ percent: 1, detail: 'Starting Java 21 download…' })
     try {
       await window.nebula.java.download(21)
-      setJava(await window.nebula.java.list())
+      const runtimes = await window.nebula.java.list()
+      setJava(runtimes)
+      await ctx.refreshInfo()
+      await ctx.refreshDownloads()
+      if (!runtimes.some((runtime) => runtime.major === 21)) {
+        setJavaError('Java downloaded, but the runtime scan did not find it. Try Re-scan.')
+        ctx.notify('Java downloaded but could not be detected', 'error')
+        return
+      }
       ctx.notify('Java 21 installed', 'success')
-      ctx.refreshDownloads()
     } catch (err: any) {
-      ctx.notify(err?.message ?? 'Java download failed', 'error')
+      const message = err?.message ?? 'Java download failed'
+      setJavaError(message)
+      ctx.notify(message, 'error')
     } finally {
       setBusy(false)
+      setJavaProgress(null)
     }
+  }
+
+  const rescanJava = async () => {
+    setJavaError(null)
+    const runtimes = await window.nebula.java.list()
+    setJava(runtimes)
+    await ctx.refreshInfo()
   }
 
   const checkForUpdates = async () => {
@@ -101,20 +141,6 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
       if (!ok) ctx.notify('The update is not ready to install yet', 'error')
     } catch (err: any) {
       ctx.notify(err?.message ?? 'Could not install the update', 'error')
-    }
-  }
-
-  const saveCurseForgeKey = async () => {
-    setBusy(true)
-    try {
-      await window.nebula.settings.set({ curseforgeApiKey: draft.curseforgeApiKey.trim() })
-      await ctx.refreshSettings()
-      setCfStatus(await window.nebula.curseforge.status())
-      ctx.notify('CurseForge key saved', 'success')
-    } catch (err: any) {
-      ctx.notify(err?.message ?? 'Could not save the key', 'error')
-    } finally {
-      setBusy(false)
     }
   }
 
@@ -237,7 +263,7 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
                   value={draft.memoryMb}
                   onChange={(e) => save({ memoryMb: Number(e.target.value) })}
                 />
-                <div className="hint">Applied to new instances. Existing instances keep their own value.</div>
+                <div className="hint">Applied to new versions. Existing versions keep their own value.</div>
               </div>
 
               <div className="field" style={{ marginTop: 18 }}>
@@ -257,6 +283,18 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
             <div className="card">
               <h2>Java runtime</h2>
               <p className="sub">Minecraft needs a matching Java version. The launcher downloads one automatically.</p>
+              {javaProgress && (
+                <div className="java-progress">
+                  <div className="row" style={{ marginBottom: 6 }}>
+                    <span>{javaProgress.detail}</span>
+                    <span style={{ marginLeft: 'auto' }}>{Math.round(javaProgress.percent)}%</span>
+                  </div>
+                  <div className="progress">
+                    <i style={{ width: `${Math.max(2, Math.min(100, javaProgress.percent))}%` }} />
+                  </div>
+                </div>
+              )}
+              {javaError && <div className="java-error">{javaError}</div>}
               <div className="list">
                 {java.length === 0 ? (
                   <div className="empty" style={{ padding: 24 }}>
@@ -273,20 +311,29 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
                         <b>Java {runtime.version}</b>
                         <span className="mono">{runtime.path}</span>
                       </div>
-                      <span className="badge installed">{runtime.source}</span>
+                      <span className={`badge${runtime.source === 'managed' ? ' installed' : ''}`}>
+                        {runtime.source === 'managed' ? 'Downloaded' : runtime.source}
+                      </span>
                     </div>
                   ))
                 )}
               </div>
               <div className="row" style={{ marginTop: 14 }}>
-                <button className="btn primary" onClick={downloadJava} disabled={busy}>
-                  {busy ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
-                  Download Java 21
-                </button>
-                <button className="btn ghost" onClick={() => window.nebula.java.list().then(setJava)}>
+                {!java.some((runtime) => runtime.major === 21) && (
+                  <button className="btn primary" onClick={downloadJava} disabled={busy}>
+                    {busy ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+                    {busy ? 'Downloading Java 21…' : 'Download Java 21'}
+                  </button>
+                )}
+                <button className="btn ghost" onClick={rescanJava} disabled={busy}>
                   Re-scan
                 </button>
               </div>
+              {java.some((runtime) => runtime.major === 21) && (
+                <div className="hint" style={{ marginTop: 10 }}>
+                  Java 21 is installed and ready to use.
+                </div>
+              )}
             </div>
           )}
 
@@ -308,46 +355,10 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
 
               <div className="divider" />
 
-              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                CurseForge API key
-                {cfStatus?.configured && <span className="badge installed">connected</span>}
-              </h3>
-              <div className="field">
-                <input
-                  className="input mono"
-                  type="password"
-                  placeholder="$2a$10$…"
-                  value={draft.curseforgeApiKey}
-                  onChange={(e) => setDraft({ ...draft, curseforgeApiKey: e.target.value })}
-                  spellCheck={false}
-                />
-                <div className="hint">
-                  Free from{' '}
-                  <button className="link" onClick={() => window.nebula.shell.openExternal('https://console.curseforge.com/')}>
-                    console.curseforge.com
-                  </button>
-                  . Stored locally in your launcher settings and sent only to CurseForge.
-                </div>
-              </div>
-              <div className="row" style={{ gap: 8 }}>
-                <button className="btn primary" onClick={saveCurseForgeKey} disabled={busy}>
-                  {busy ? <Loader2 size={14} className="spin" /> : <Check size={14} />} Save key
-                </button>
-                <button
-                  className="btn ghost"
-                  onClick={() => {
-                    setDraft({ ...draft, curseforgeApiKey: '' })
-                    window.nebula.settings.set({ curseforgeApiKey: '' }).then(() => {
-                      ctx.refreshSettings()
-                      window.nebula.curseforge.status().then(setCfStatus)
-                    })
-                  }}
-                >
-                  Remove key
-                </button>
-              </div>
-              <div className="hint" style={{ marginTop: 10 }}>
-                {cfStatus?.message ?? 'Once connected, the CurseForge tab browses and installs without leaving the launcher.'}
+              <h3>CurseForge</h3>
+              <div className="hint">
+                CurseForge browsing works without an account or API key through a public catalog mirror. Installs
+                download into the selected version.
               </div>
             </div>
           )}
@@ -363,7 +374,7 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
               <div className="update-meta">
                 <div>
                   <span>Current version</span>
-                  <b>v{ctx.info?.appVersion ?? '1.1.3'}</b>
+                  <b>v{ctx.info?.appVersion ?? '1.2.0'}</b>
                 </div>
                 <div>
                   <span>Latest version</span>
@@ -481,7 +492,7 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
               </div>
               <div className="about-box">
                 <b>Nebula Launcher</b>
-                <span>v{ctx.info?.appVersion ?? '1.1.3'} · Electron</span>
+                <span>v{ctx.info?.appVersion ?? '1.2.0'} · Electron</span>
                 <span className="mono">{ctx.info?.userData}</span>
               </div>
             </div>
@@ -490,7 +501,7 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
           {section === 'accounts' && (
             <div className="card">
               <h2>Accounts</h2>
-              <p className="sub">Microsoft sign-in, offline profiles and the active profile live on their own page.</p>
+              <p className="sub">Java account sign-in, offline profiles and the active profile live on their own page.</p>
               <div className="row" style={{ gap: 8, marginTop: 8 }}>
                 <button className="btn primary" onClick={() => ctx.navigate({ name: 'accounts' })}>
                   <Users size={14} /> Manage accounts
@@ -500,8 +511,8 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
                 </button>
               </div>
               <div className="hint" style={{ marginTop: 12 }}>
-                The launcher never sees your Microsoft password — sign-in uses the device-code flow and stores only a
-                refresh token on this computer.
+                The launcher never sees your password — Java account sign-in uses Microsoft’s device-code flow and
+                stores only a refresh token on this computer.
               </div>
             </div>
           )}

@@ -146,7 +146,7 @@ export default function Home({ ctx }: { ctx: AppContext }) {
           </div>
           <div>
             <b>{instances.length}</b>
-            <span>Instances</span>
+            <span>Versions</span>
           </div>
         </div>
         <div className="stat">
@@ -183,8 +183,8 @@ export default function Home({ ctx }: { ctx: AppContext }) {
           <div className="section-head">
             <h2 style={{ margin: 0, fontSize: 16 }}>Recently played</h2>
             <div className="spacer" />
-            <button className="link" onClick={() => navigate({ name: 'instances' })}>
-              All instances <ArrowRight size={12} style={{ verticalAlign: -1 }} />
+            <button className="link" onClick={() => navigate({ name: 'versions' })}>
+              All versions <ArrowRight size={12} style={{ verticalAlign: -1 }} />
             </button>
           </div>
           <div className="instance-grid">

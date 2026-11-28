@@ -89,7 +89,7 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
       ctx.notify(`Signed in as ${next.username}`, 'success')
     } catch (err: any) {
       if (alive.current && attempt.current === run) {
-        setError(err?.message ?? 'Microsoft sign-in failed. Try again.')
+        setError(err?.message ?? 'Java account sign-in failed. Try again.')
       }
     } finally {
       if (alive.current && attempt.current === run) setBusy(false)
@@ -99,7 +99,7 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
   const startMicrosoft = async () => {
     const id = clientId.trim()
     if (!id) {
-      setError('Paste your Microsoft app client ID to continue.')
+      setError('Paste the launcher app client ID to continue.')
       return
     }
     setBusy(true)
@@ -117,7 +117,7 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
       void waitForApproval(id, code, run)
     } catch (err: any) {
       if (alive.current) {
-        setError(err?.message ?? 'Microsoft sign-in could not start.')
+        setError(err?.message ?? 'Java account sign-in could not start.')
         setBusy(false)
       }
     }
@@ -145,18 +145,18 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
   const titles: Record<Step, { title: string; subtitle: string }> = {
     choose: {
       title: 'Welcome to Nebula',
-      subtitle: 'Choose how you want to play. You can add or switch accounts later from the top-right menu.',
+      subtitle: 'Log in with your Java account for online play, or use an offline username for single-player.',
     },
     offline: {
-      title: 'Create a free profile',
-      subtitle: 'An offline profile is stored on this PC and works for single-player and LAN worlds.',
+      title: 'Create an offline profile',
+      subtitle: 'A local username stored on this PC. No password or Microsoft sign-in is needed.',
     },
     microsoft: {
-      title: 'Sign in with Microsoft',
-      subtitle: 'Play on online servers, keep your real Minecraft profile and wear your own skin.',
+      title: 'Log in with your Java account',
+      subtitle: 'Minecraft: Java Edition uses the Microsoft account linked to your game. We’ll open Microsoft’s secure sign-in page.',
     },
     device: {
-      title: 'Approve your sign-in',
+      title: 'Approve your Java account sign-in',
       subtitle: 'Microsoft is waiting for you to enter the code below. This window will continue automatically.',
     },
     success: {
@@ -172,21 +172,6 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
           <>
             <div className="auth-choice-grid">
               <button
-                className="auth-choice free"
-                onClick={() => {
-                  setError(null)
-                  setStep('offline')
-                }}
-              >
-                <span className="auth-choice-icon">
-                  <UserRound size={21} />
-                </span>
-                <b>Play for free</b>
-                <span>Offline profile for single-player and LAN. No account or password needed.</span>
-                <span className="badge">Instant</span>
-              </button>
-
-              <button
                 className="auth-choice microsoft"
                 onClick={() => {
                   setError(null)
@@ -196,15 +181,30 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
                 <span className="auth-choice-icon">
                   <ShieldCheck size={21} />
                 </span>
-                <b>Sign in with Microsoft</b>
-                <span>Play on servers, use your real skin and sync your Minecraft ownership.</span>
-                <span className="badge microsoft">Recommended</span>
+                <b>Log in with Java account</b>
+                <span>Minecraft: Java Edition accounts use Microsoft sign-in. Play online, use your skin and keep ownership.</span>
+                <span className="badge microsoft">Online</span>
+              </button>
+
+              <button
+                className="auth-choice free"
+                onClick={() => {
+                  setError(null)
+                  setStep('offline')
+                }}
+              >
+                <span className="auth-choice-icon">
+                  <UserRound size={21} />
+                </span>
+                <b>Play offline</b>
+                <span>Pick a username stored on this PC for single-player and LAN. No login required.</span>
+                <span className="badge">Local</span>
               </button>
             </div>
 
             <div className="auth-footnote">
               <Sparkles size={13} />
-              <span>Your profile stays on this PC. Nebula never sees your Microsoft password.</span>
+              <span>Java account sign-in opens Microsoft’s secure page. Nebula never sees your password.</span>
             </div>
           </>
         )}
@@ -217,8 +217,8 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
             <div className="auth-step-icon">
               <UserRound size={24} />
             </div>
-            <h3>Pick your username</h3>
-            <p>This name is used in-game and can be anything you like.</p>
+            <h3>Pick an offline username</h3>
+            <p>This username is shown in-game for this offline profile. It is separate from a Java account login.</p>
             <label className="auth-label" htmlFor="auth-offline-name">
               Username
             </label>
@@ -235,7 +235,7 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
               }}
               onKeyDown={(event) => event.key === 'Enter' && createOffline()}
             />
-            <div className="auth-note">Offline profiles cannot join online servers or use gallery skins.</div>
+            <div className="auth-note">Offline profiles can play single-player and LAN, but cannot join online servers or use gallery skins.</div>
             {error && <div className="auth-error">{error}</div>}
             <button className="btn primary auth-submit" onClick={createOffline} disabled={busy || !offlineName.trim()}>
               {busy ? <Loader2 size={15} className="spin" /> : <UserRound size={15} />}
@@ -252,15 +252,15 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
             <div className="auth-step-icon microsoft">
               <ShieldCheck size={24} />
             </div>
-            <h3>Continue with Microsoft</h3>
+            <h3>Continue with your Java account</h3>
             <p>
-              Nebula opens Microsoft’s device-code page. Enter the short code shown next; your password never touches
-              the launcher.
+              Java Edition accounts sign in through Microsoft. Nebula opens Microsoft’s device-code page; your
+              password never touches the launcher.
             </p>
 
             <div className="auth-field">
               <label className="auth-label" htmlFor="auth-client-id">
-                Azure app client ID
+                Microsoft app client ID
               </label>
               <input
                 id="auth-client-id"
@@ -276,7 +276,7 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
               <div className="auth-note">
                 {ctx.settings.microsoftClientId
                   ? 'Your saved app ID is prefilled — replace it here if needed. '
-                  : 'Microsoft requires a free Azure app registration to sign in. Choose personal Microsoft accounts and allow public client flows, then paste its client ID here once. '}
+                  : 'One-time setup: register a free app in Azure, choose personal Microsoft accounts and allow public client flows, then paste its client ID here. This enables Java account sign-in. '}
                 <button
                   className="link"
                   onClick={() =>
@@ -299,9 +299,9 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
               disabled={busy || !clientId.trim()}
             >
               {busy ? <Loader2 size={15} className="spin" /> : <ShieldCheck size={15} />}
-              {busy ? 'Starting Microsoft sign-in…' : 'Continue with Microsoft'}
+              {busy ? 'Starting Java account sign-in…' : 'Continue with Java account'}
             </button>
-            <div className="auth-note centered">You’ll be sent to microsoft.com to approve the sign-in.</div>
+            <div className="auth-note centered">You’ll approve the login with Microsoft.</div>
           </div>
         )}
 
@@ -313,7 +313,7 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
             <div className="auth-step-icon microsoft">
               <ShieldCheck size={24} />
             </div>
-            <h3>Enter this code on Microsoft</h3>
+            <h3>Enter this code for your Java account</h3>
             <p>
               Go to{' '}
               <button
@@ -357,8 +357,8 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
             <h3>Welcome, {account.username}</h3>
             <p>
               {account.type === 'microsoft'
-                ? 'Your Microsoft profile is connected. Online play, skins and ownership are ready.'
-                : 'Your free profile is ready. You can jump into single-player or LAN worlds.'}
+                ? 'Your Java account is connected. Online play, skins and ownership are ready.'
+                : 'Your offline profile is ready. You can jump into single-player or LAN worlds.'}
             </p>
             <button className="btn primary auth-submit" onClick={onClose}>
               Start playing

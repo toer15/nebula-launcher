@@ -4,18 +4,27 @@
  * The real launcher runs inside Electron and talks to the Node backend
  * (Mojang downloads, Modrinth installs, Java launch). When the renderer is
  * opened in a normal browser, `window.nebula` does not exist, so this module
- * installs a demo implementation backed by the public Mojang / Modrinth APIs
- * and in-memory state. It exists purely so the interface can be previewed.
+ * installs a demo implementation backed by the public Mojang, Modrinth and
+ * CurseForge catalog APIs plus in-memory state. It exists purely so the
+ * interface can be previewed.
  */
 import type {
   Account,
   BackupSummary,
   ConfigSummary,
+  CurseForgeCategory,
+  CurseForgeFile,
+  CurseForgeMod,
+  CurseForgeSearchResult,
   DownloadItem,
   InstalledContent,
   Instance,
   JavaRuntime,
   LogSummary,
+  LuantiInstallProgress,
+  LuantiServer,
+  LuantiServerList,
+  LuantiStatus,
   MinecraftVersion,
   ScreenshotSummary,
   Settings,
@@ -162,19 +171,19 @@ demoDownloaded.add('1.19.4')
 
 const demoContent: Record<string, InstalledContent[]> = {
   'demo-fabric': [
-    { file: 'sodium-fabric-0.6.13.jar', projectId: 'AANobbMI', versionId: 'v1', title: 'Sodium', versionName: '0.6.13', kind: 'mod', enabled: true, installedAt: now },
-    { file: 'iris-fabric-1.8.8.jar', projectId: 'YL57xq9U', versionId: 'v1', title: 'Iris Shaders', versionName: '1.8.8', kind: 'mod', enabled: true, installedAt: now },
-    { file: 'lithium-fabric-0.14.3.jar', projectId: 'gvQqBUqZ', versionId: 'v1', title: 'Lithium', versionName: '0.14.3', kind: 'mod', enabled: true, installedAt: now },
-    { file: 'indium-1.0.36.jar', projectId: 'nRr6r5z2', versionId: 'v1', title: 'Indium', versionName: '1.0.36', kind: 'mod', enabled: false, installedAt: now },
-    { file: 'BareBones.zip', projectId: 'demo-rp', versionId: 'v1', title: 'Bare Bones', versionName: '1.21', kind: 'resourcepack', enabled: true, installedAt: now },
-    { file: 'ComplementaryReimagined.zip', projectId: 'demo-sh', versionId: 'v1', title: 'Complementary Reimagined', versionName: 'r5.3', kind: 'shader', enabled: true, installedAt: now },
+    { file: 'sodium-fabric-0.6.13.jar', projectId: 'AANobbMI', versionId: 'v1', title: 'Sodium', versionName: '0.6.13', iconUrl: 'https://cdn.modrinth.com/data/AANobbMI/295862f4724dc3f78df3447ad6072b2dcd3ef0c9_96.webp', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'iris-fabric-1.8.8.jar', projectId: 'YL57xq9U', versionId: 'v1', title: 'Iris Shaders', versionName: '1.8.8', iconUrl: 'https://cdn.modrinth.com/data/YL57xq9U/18d0e7f076d3d6ed5bedd472b853909aac5da202_96.webp', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'lithium-fabric-0.14.3.jar', projectId: 'gvQqBUqZ', versionId: 'v1', title: 'Lithium', versionName: '0.14.3', iconUrl: 'https://cdn.modrinth.com/data/gvQqBUqZ/bcc8686c13af0143adf4285d741256af824f70b7_96.webp', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'indium-1.0.36.jar', projectId: 'Orvt0mRa', versionId: 'v1', title: 'Indium', versionName: '1.0.36', iconUrl: 'https://cdn.modrinth.com/data/Orvt0mRa/13f4ab01fac350702ba20871c9f964064073a5e2_96.webp', kind: 'mod', enabled: false, installedAt: now },
+    { file: 'BareBones.zip', projectId: 'rox3U8B6', versionId: 'v1', title: 'Bare Bones', versionName: '1.21', iconUrl: 'https://cdn.modrinth.com/data/rox3U8B6/b502bd8b2a6048f635230da8e8a66eeb4383874b_96.webp', kind: 'resourcepack', enabled: true, installedAt: now },
+    { file: 'ComplementaryReimagined.zip', projectId: 'HVnmMxH1', versionId: 'v1', title: 'Complementary Shaders - Reimagined', versionName: 'r5.3', iconUrl: 'https://cdn.modrinth.com/data/HVnmMxH1/79cb7c8123bbc54945305b2ebad6b8881efdf5f8_96.webp', kind: 'shader', enabled: true, installedAt: now },
   ],
   'demo-atm10': [
-    { file: 'jei-1.21.1.jar', projectId: 'demo-jei', versionId: 'v1', title: 'Just Enough Items', versionName: '19.21.0', kind: 'mod', enabled: true, installedAt: now },
-    { file: 'create-1.21.1.jar', projectId: 'demo-create', versionId: 'v1', title: 'Create', versionName: '6.0.4', kind: 'mod', enabled: true, installedAt: now },
-    { file: 'appleskin-1.21.1.jar', projectId: 'demo-apple', versionId: 'v1', title: 'AppleSkin', versionName: '3.0.6', kind: 'mod', enabled: true, installedAt: now },
-    { file: 'xaeros-minimap.jar', projectId: 'demo-xaero', versionId: 'v1', title: "Xaero's Minimap", versionName: '24.6.1', kind: 'mod', enabled: true, installedAt: now },
-    { file: 'journeymap.jar', projectId: 'demo-journey', versionId: 'v1', title: 'JourneyMap', versionName: '6.0.0', kind: 'mod', enabled: false, installedAt: now },
+    { file: 'jei-1.21.1.jar', projectId: 'u6dRKJwZ', versionId: 'v1', title: 'Just Enough Items (JEI)', versionName: '19.21.0', iconUrl: 'https://cdn.modrinth.com/data/u6dRKJwZ/4a3f18ac0d096c9f8e9176984c44be4e58f94c89_96.webp', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'create-1.21.1.jar', projectId: 'LNytGWDc', versionId: 'v1', title: 'Create', versionName: '6.0.4', iconUrl: 'https://cdn.modrinth.com/data/LNytGWDc/61d716699bcf1ec42ed4926a9e1c7311be6087e2_96.webp', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'appleskin-1.21.1.jar', projectId: 'EsAfCjCV', versionId: 'v1', title: 'AppleSkin', versionName: '3.0.6', iconUrl: 'https://cdn.modrinth.com/data/EsAfCjCV/icon.png', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'xaeros-minimap.jar', projectId: '1bokaNcj', versionId: 'v1', title: "Xaero's Minimap", versionName: '24.6.1', iconUrl: 'https://cdn.modrinth.com/data/1bokaNcj/354080f65407e49f486fcf9c4580e82c45ae63b8_96.webp', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'journeymap.jar', projectId: 'lfHFW1mp', versionId: 'v1', title: 'JourneyMap', versionName: '6.0.0', iconUrl: 'https://cdn.modrinth.com/data/lfHFW1mp/a1c571a21a88f6fa59eab67829f216f65ab393ee_96.webp', kind: 'mod', enabled: false, installedAt: now },
   ],
   'demo-vanilla': [],
   'demo-skyblock': [],
@@ -259,8 +268,96 @@ const demoLogBodies: Record<string, string> = {
 
 let demoJavaRuntimes: JavaRuntime[] = []
 const demoJavaListeners = new Set<(payload: any) => void>()
+const demoLuantiListeners = new Set<(payload: LuantiInstallProgress) => void>()
 
-let demoUpdateState: UpdateState = { status: 'idle', currentVersion: '1.1.3-demo' }
+const demoLuantiServers: LuantiServer[] = [
+  {
+    id: 'play.minetest.land:30000',
+    name: 'Minetest Land',
+    address: 'play.minetest.land',
+    port: 30000,
+    gameid: 'mineclone2',
+    version: '5.8.0',
+    clients: 42,
+    clientsMax: 100,
+    description: 'A long-running survival and building world with friendly players.',
+    password: false,
+    creative: false,
+    damage: true,
+    pvp: true,
+    ping: 0.042,
+    uptime: 86400,
+    continent: 'EU',
+    url: 'https://minetest.land',
+    mapgen: 'v7',
+  },
+  {
+    id: 'server.minetest.one:30000',
+    name: 'Minetest One',
+    address: 'server.minetest.one',
+    port: 30000,
+    gameid: 'minetest_game',
+    version: '5.8.0',
+    clients: 18,
+    clientsMax: 50,
+    description: 'Classic Minetest Game survival, creative plots and community events.',
+    password: true,
+    creative: true,
+    damage: true,
+    pvp: false,
+    ping: 0.088,
+    uptime: 36000,
+    continent: 'NA',
+    mapgen: 'v7',
+  },
+  {
+    id: 'voxelibre.example:30000',
+    name: 'VoxeLibre Adventure',
+    address: 'voxelibre.example',
+    port: 30000,
+    gameid: 'voxelibre',
+    version: '5.8.0',
+    clients: 7,
+    clientsMax: 30,
+    description: 'Explore, mine and build in a Minecraft-inspired libre game. No account needed.',
+    password: false,
+    creative: false,
+    damage: true,
+    pvp: true,
+    ping: 0.11,
+    uptime: 12000,
+    continent: 'EU',
+    mapgen: 'v7',
+  },
+]
+
+function mapDemoServer(raw: any): LuantiServer | null {
+  const address = String(raw?.address ?? '').trim()
+  const port = Number(raw?.port)
+  if (!address || !Number.isInteger(port) || port <= 0) return null
+  return {
+    id: `${address}:${port}`,
+    name: String(raw.name || 'Unnamed server'),
+    address,
+    port,
+    gameid: String(raw.gameid || 'unknown'),
+    version: String(raw.version || ''),
+    clients: Number(raw.clients) || 0,
+    clientsMax: Number(raw.clients_max) || 0,
+    description: String(raw.description || ''),
+    password: Boolean(raw.password),
+    creative: Boolean(raw.creative),
+    damage: Boolean(raw.damage),
+    pvp: Boolean(raw.pvp),
+    ping: Number(raw.ping) || 0,
+    uptime: Number(raw.uptime) || 0,
+    url: typeof raw.url === 'string' && /^https?:\/\//i.test(raw.url) ? raw.url : undefined,
+    continent: typeof raw.geo_continent === 'string' ? raw.geo_continent : undefined,
+    mapgen: typeof raw.mapgen === 'string' ? raw.mapgen : undefined,
+  }
+}
+
+let demoUpdateState: UpdateState = { status: 'idle', currentVersion: '1.2.0-demo' }
 const emitDemoUpdate = (patch: Partial<UpdateState>) => {
   demoUpdateState = { ...demoUpdateState, ...patch }
   listeners.updates.forEach((fn) => fn(demoUpdateState))
@@ -282,6 +379,8 @@ let demoSettings: Settings = {
   theme: 'nebula',
   reduceMotion: false,
   curseforgeApiKey: '',
+  luantiPath: '',
+  luantiPlayerName: 'Player',
 }
 
 let demoFavourites: any[] = []
@@ -333,6 +432,7 @@ let demoDownloads: DownloadItem[] = [
     kind: 'content',
     title: 'Installing Sodium',
     detail: 'Sodium Performance · sodium-fabric-0.6.13.jar',
+    imageUrl: 'https://cdn.modrinth.com/data/AANobbMI/295862f4724dc3f78df3447ad6072b2dcd3ef0c9_96.webp',
     stage: 'Complete',
     current: 1,
     total: 1,
@@ -452,12 +552,67 @@ function simulateInstall(instanceId: string, label: string) {
   tick()
 }
 
+const CF_PROXY = 'https://api.curse.tools/v1'
+const CF_GAME_ID = 432
+const CF_CLASS_IDS: Record<string, number> = {
+  mod: 6,
+  modpack: 4471,
+  resourcepack: 12,
+  shader: 6552,
+  datapack: 6945,
+  world: 17,
+}
+const CF_LOADER_IDS: Record<string, number> = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 }
+const CF_SORTS: Record<string, number> = { featured: 1, popularity: 2, updated: 3, name: 4, downloads: 6 }
+
+function mapCurseForgeFile(raw: any): CurseForgeFile {
+  return {
+    id: raw.id,
+    modId: raw.modId,
+    displayName: raw.displayName,
+    fileName: raw.fileName,
+    fileLength: raw.fileLength,
+    releaseType: raw.releaseType === 2 ? 'beta' : raw.releaseType === 3 ? 'alpha' : 'release',
+    gameVersions: raw.gameVersions ?? [],
+    fileDate: raw.fileDate,
+    downloadUrl: raw.downloadUrl ?? null,
+  }
+}
+
+function mapCurseForgeMod(raw: any): CurseForgeMod {
+  return {
+    id: raw.id,
+    name: raw.name,
+    slug: raw.slug,
+    summary: raw.summary ?? '',
+    downloadCount: raw.downloadCount ?? 0,
+    dateModified: raw.dateModified,
+    dateCreated: raw.dateCreated,
+    logo: raw.logo?.thumbnailUrl ?? raw.logo?.url,
+    screenshots: (raw.screenshots ?? []).map((shot: any) => shot.url).filter(Boolean),
+    categories: (raw.categories ?? []).map((category: any) => category.name),
+    authors: (raw.authors ?? []).map((author: any) => ({ name: author.name, url: author.url })),
+    latestFiles: (raw.latestFiles ?? []).map(mapCurseForgeFile),
+    allowModDistribution: raw.allowModDistribution,
+    classId: raw.classId,
+    links: raw.links
+      ? { websiteUrl: raw.links.websiteUrl, sourceUrl: raw.links.sourceUrl, wikiUrl: raw.links.wikiUrl }
+      : undefined,
+  }
+}
+
+async function curseForgeJson<T>(endpoint: string): Promise<T> {
+  const res = await fetch(`${CF_PROXY}${endpoint}`, { headers: { Accept: 'application/json' } })
+  if (!res.ok) throw new Error(`The public CurseForge catalog is unavailable right now (${res.status}). Try again shortly.`)
+  return (await res.json()) as T
+}
+
 export function installDemoBridge() {
   if (typeof window === 'undefined' || window.nebula) return
 
   const api = {
     info: async () => ({
-      appVersion: '1.1.3-demo',
+      appVersion: '1.2.0-demo',
       platform: 'browser',
       userData: 'Preview mode — run `npm run dev` for the real launcher',
       totalInstances: demoInstances.length,
@@ -670,6 +825,76 @@ export function installDemoBridge() {
         return () => demoJavaListeners.delete(cb)
       },
     },
+    luanti: {
+      status: async (): Promise<LuantiStatus> => ({
+        installed: true,
+        path: 'C:/Users/demo/AppData/Nebula Launcher/luanti/app/bin/luanti.exe',
+        version: '5.18.0',
+        source: 'managed',
+      }),
+      servers: async (): Promise<LuantiServerList> => {
+        try {
+          const res = await fetch('https://servers.luanti.org/list')
+          if (res.ok) {
+            const data = await res.json()
+            const rows = Array.isArray(data?.list) ? data.list : []
+            const servers = rows.map(mapDemoServer).filter((server: LuantiServer | null): server is LuantiServer => Boolean(server))
+            if (servers.length) {
+              return {
+                servers,
+                onlineServers: Number(data?.total?.servers) || servers.length,
+                onlinePlayers: Number(data?.total?.clients) || servers.reduce((sum: number, server: LuantiServer) => sum + server.clients, 0),
+                maxServers: Number(data?.total_max?.servers) || servers.length,
+                maxPlayers: Number(data?.total_max?.clients) || servers.reduce((sum: number, server: LuantiServer) => sum + server.clientsMax, 0),
+                fetchedAt: Date.now(),
+              }
+            }
+          }
+        } catch {
+          /* preview data below */
+        }
+        return {
+          servers: demoLuantiServers,
+          onlineServers: demoLuantiServers.length,
+          onlinePlayers: demoLuantiServers.reduce((sum, server) => sum + server.clients, 0),
+          maxServers: 459,
+          maxPlayers: 5000,
+          fetchedAt: Date.now(),
+        }
+      },
+      install: async () => {
+        for (const percent of [12, 38, 64, 86, 100]) {
+          demoLuantiListeners.forEach((listener) =>
+            listener({
+              percent,
+              detail: percent < 70 ? 'Downloading Luanti 5.18.0…' : percent < 100 ? 'Extracting Luanti…' : 'Luanti is ready',
+            }),
+          )
+          await new Promise((resolve) => setTimeout(resolve, 320))
+        }
+        return {
+          installed: true,
+          path: 'C:/Users/demo/AppData/Nebula Launcher/luanti/app/bin/luanti.exe',
+          version: '5.18.0',
+          source: 'managed' as const,
+        }
+      },
+      choose: async (): Promise<LuantiStatus> => ({
+        installed: true,
+        path: 'C:/Users/demo/AppData/Nebula Launcher/luanti/app/bin/luanti.exe',
+        version: '5.18.0',
+        source: 'custom',
+      }),
+      openFolder: async () => true,
+      launch: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 260))
+        return { ok: true, pid: 4212 }
+      },
+      onProgress: (cb: (payload: LuantiInstallProgress) => void) => {
+        demoLuantiListeners.add(cb)
+        return () => demoLuantiListeners.delete(cb)
+      },
+    },
     modrinth: {
       search: async (params: any) => {
         const facets: string[][] = []
@@ -758,15 +983,40 @@ export function installDemoBridge() {
     content: {
       list: async (instanceId: string) => demoContent[instanceId] ?? [],
       install: async (instanceId: string, projectId: string, versionId: string) => {
+        let project: any = null
+        let version: any = null
+        try {
+          const [projectResponse, versionResponse] = await Promise.all([
+            fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}`),
+            fetch(`https://api.modrinth.com/v2/version/${encodeURIComponent(versionId)}`),
+          ])
+          if (projectResponse.ok) project = await projectResponse.json()
+          if (versionResponse.ok) version = await versionResponse.json()
+        } catch {
+          /* keep the local fallback when the preview is offline */
+        }
+        const kind: InstalledContent['kind'] =
+          project?.project_type === 'resourcepack'
+            ? 'resourcepack'
+            : project?.project_type === 'shader'
+              ? 'shader'
+              : project?.project_type === 'datapack'
+                ? 'datapack'
+                : 'mod'
+        const primary = version?.files?.find((file: any) => file.primary) ?? version?.files?.[0]
+        const title = project?.title ?? 'Installed project'
         const entry: InstalledContent = {
-          file: `${projectId}-${Date.now()}.jar`,
+          file: primary?.filename ?? `${projectId}-${Date.now()}.jar`,
           projectId,
           versionId,
-          title: 'Installed project',
-          versionName: '1.0.0',
-          kind: 'mod',
+          title,
+          versionName: version?.version_number ?? '1.0.0',
+          iconUrl: project?.icon_url ?? undefined,
+          kind,
           enabled: true,
           installedAt: Date.now(),
+          size: primary?.size,
+          provider: 'modrinth',
         }
         demoContent[instanceId] = [...(demoContent[instanceId] ?? []), entry]
         return entry
@@ -791,24 +1041,97 @@ export function installDemoBridge() {
     },
     curseforge: {
       status: async () => ({
-        configured: false,
-        message: 'CurseForge browsing and installs run in the desktop app, where the API key is stored.',
+        configured: true,
+        source: 'proxy' as const,
+        message: 'CurseForge browsing uses a public catalog mirror — no account or API key needed.',
       }),
-      search: async () => {
-        throw new Error('CurseForge browsing runs in the desktop app.')
+      search: async (params: any): Promise<CurseForgeSearchResult> => {
+        const query = new URLSearchParams({
+          gameId: String(CF_GAME_ID),
+          classId: String(CF_CLASS_IDS[params.kind] ?? CF_CLASS_IDS.mod),
+          pageSize: String(params.pageSize ?? 20),
+          index: String(params.index ?? 0),
+          sortField: String(CF_SORTS[params.sort] ?? CF_SORTS.featured),
+          sortOrder: 'desc',
+        })
+        if (params.query) query.set('searchFilter', params.query)
+        if (params.gameVersion) query.set('gameVersion', params.gameVersion)
+        if (params.loader && CF_LOADER_IDS[params.loader]) query.set('modLoaderType', String(CF_LOADER_IDS[params.loader]))
+        if (params.categoryId) query.set('categoryId', String(params.categoryId))
+
+        const envelope = await curseForgeJson<{
+          data?: any[]
+          pagination?: { totalCount: number; index: number; pageSize: number }
+        }>(`/mods/search?${query.toString()}`)
+        const items = (envelope.data ?? []).map(mapCurseForgeMod)
+        return {
+          items,
+          total: envelope.pagination?.totalCount ?? items.length,
+          index: envelope.pagination?.index ?? params.index ?? 0,
+          pageSize: envelope.pagination?.pageSize ?? params.pageSize ?? 20,
+        }
       },
-      mod: async () => {
-        throw new Error('CurseForge browsing runs in the desktop app.')
+      mod: async (id: number): Promise<CurseForgeMod> =>
+        mapCurseForgeMod((await curseForgeJson<{ data: any }>(`/mods/${id}`)).data),
+      description: async (id: number): Promise<string> =>
+        (await curseForgeJson<{ data: string }>(`/mods/${id}/description`)).data ?? '',
+      files: async (id: number, opts: any): Promise<CurseForgeFile[]> => {
+        const query = new URLSearchParams({ pageSize: '50' })
+        if (opts?.gameVersion) query.set('gameVersion', opts.gameVersion)
+        if (opts?.loader && CF_LOADER_IDS[opts.loader]) query.set('modLoaderType', String(CF_LOADER_IDS[opts.loader]))
+        const json = await curseForgeJson<{ data?: any[] }>(`/mods/${id}/files?${query.toString()}`)
+        return (json.data ?? []).map(mapCurseForgeFile)
       },
-      description: async () => '',
-      files: async () => [],
-      categories: async () => [],
-      versions: async () => [],
-      install: async () => {
-        throw new Error('CurseForge installs run in the desktop app.')
+      categories: async (kind: string): Promise<CurseForgeCategory[]> => {
+        const json = await curseForgeJson<{ data?: any[] }>(
+          `/categories?gameId=${CF_GAME_ID}&classId=${CF_CLASS_IDS[kind] ?? CF_CLASS_IDS.mod}`,
+        )
+        return (json.data ?? []).map((raw: any) => ({
+          id: raw.id,
+          name: raw.name,
+          slug: raw.slug,
+          iconUrl: raw.iconUrl,
+        }))
+      },
+      versions: async (): Promise<string[]> => {
+        const json = await curseForgeJson<{ data?: any[] }>('/minecraft/version')
+        return (json.data ?? [])
+          .map((raw: any) => raw.versionString as string)
+          .filter((version: string) => /^\d+\.\d+(\.\d+)?$/.test(version))
+          .sort((a: string, b: string) => {
+            const pa = a.split('.').map(Number)
+            const pb = b.split('.').map(Number)
+            for (let i = 0; i < 3; i++) {
+              if ((pb[i] ?? 0) !== (pa[i] ?? 0)) return (pb[i] ?? 0) - (pa[i] ?? 0)
+            }
+            return 0
+          })
+      },
+      install: async (instanceId: string, modId: number, fileId: number): Promise<InstalledContent> => {
+        const [mod, file] = await Promise.all([
+          curseForgeJson<{ data: any }>(`/mods/${modId}`).then((json) => mapCurseForgeMod(json.data)),
+          curseForgeJson<{ data: any }>(`/mods/${modId}/files/${fileId}`).then((json) => mapCurseForgeFile(json.data)),
+        ])
+        const entry: InstalledContent = {
+          file: file.fileName,
+          projectId: String(mod.id),
+          versionId: String(file.id),
+          fileId: String(file.id),
+          title: mod.name,
+          versionName: file.displayName,
+          iconUrl: mod.logo,
+          author: mod.authors[0]?.name,
+          kind: 'mod',
+          enabled: true,
+          installedAt: Date.now(),
+          size: file.fileLength,
+          provider: 'curseforge',
+        }
+        demoContent[instanceId] = [...(demoContent[instanceId] ?? []), entry]
+        return entry
       },
       installPack: async () => {
-        throw new Error('CurseForge installs run in the desktop app.')
+        throw new Error('CurseForge modpack installs run in the desktop app.')
       },
     },
     skins: {
@@ -887,10 +1210,10 @@ export function installDemoBridge() {
         return account
       },
       microsoftStart: async () => {
-        throw new Error('Microsoft sign-in is only available in the desktop app.')
+        throw new Error('Java account sign-in is only available in the desktop app.')
       },
       microsoftComplete: async () => {
-        throw new Error('Microsoft sign-in is only available in the desktop app.')
+        throw new Error('Java account sign-in is only available in the desktop app.')
       },
       refresh: async () => ({
         accounts: demoAccounts,
@@ -1054,10 +1377,10 @@ export function installDemoBridge() {
         return { username, uuid: '00000000-0000-0000-0000-000000000000', accessToken: '0', userType: 'legacy' }
       },
       microsoftStart: async () => {
-        throw new Error('Microsoft sign-in is only available in the desktop app.')
+        throw new Error('Java account sign-in is only available in the desktop app.')
       },
       microsoftPoll: async () => {
-        throw new Error('Microsoft sign-in is only available in the desktop app.')
+        throw new Error('Java account sign-in is only available in the desktop app.')
       },
     },
     updates: {

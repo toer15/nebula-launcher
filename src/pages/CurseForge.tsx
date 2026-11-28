@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Download, ExternalLink, Flame, KeyRound, Loader2, Search } from 'lucide-react'
+import { Download, Flame, Loader2, Search } from 'lucide-react'
 import type { AppContext } from '../App'
-import type { CurseForgeCategory, CurseForgeKind, CurseForgeMod, CurseForgeStatus } from '../types'
+import type { CurseForgeCategory, CurseForgeKind, CurseForgeMod } from '../types'
 import { formatCount } from '../components/ContentCard'
 
 const TABS: { kind: CurseForgeKind; label: string }[] = [
@@ -29,10 +29,6 @@ export default function CurseForge({
   kind: CurseForgeKind
   query: string
 }) {
-  const [status, setStatus] = useState<CurseForgeStatus | null>(null)
-  const [keyDraft, setKeyDraft] = useState(ctx.settings.curseforgeApiKey ?? '')
-  const [savingKey, setSavingKey] = useState(false)
-
   const [items, setItems] = useState<CurseForgeMod[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -52,16 +48,7 @@ export default function CurseForge({
   const target = ctx.instances.find((i) => i.id === targetId)
 
   useEffect(() => {
-    setStatus(null)
-    window.nebula.curseforge
-      .status()
-      .then((next) => {
-        setStatus(next)
-        if (next.configured) {
-          window.nebula.curseforge.versions().then(setVersions).catch(() => setVersions([]))
-        }
-      })
-      .catch(() => setStatus({ configured: false, message: 'Could not read CurseForge settings.' }))
+    window.nebula.curseforge.versions().then(setVersions).catch(() => setVersions([]))
   }, [])
 
   useEffect(() => {
@@ -72,10 +59,8 @@ export default function CurseForge({
     setCategoryId('')
     setPage(0)
     setCategories([])
-    if (status?.configured) {
-      window.nebula.curseforge.categories(kind).then(setCategories).catch(() => setCategories([]))
-    }
-  }, [kind, status?.configured])
+    window.nebula.curseforge.categories(kind).then(setCategories).catch(() => setCategories([]))
+  }, [kind])
 
   useEffect(() => {
     if (!target && installed[0]) setTargetId(installed[0].id)
@@ -83,7 +68,6 @@ export default function CurseForge({
 
   const search = useCallback(
     async (nextPage = 0) => {
-      if (!status?.configured) return
       setLoading(true)
       setError(null)
       try {
@@ -107,38 +91,17 @@ export default function CurseForge({
         setLoading(false)
       }
     },
-    [status?.configured, kind, localQuery, query, gameVersion, loader, categoryId, sort],
+    [kind, localQuery, query, gameVersion, loader, categoryId, sort],
   )
 
   useEffect(() => {
-    if (!status?.configured) return
     const timer = setTimeout(() => search(0), 300)
     return () => clearTimeout(timer)
-  }, [search, status?.configured])
-
-  const saveKey = async () => {
-    setSavingKey(true)
-    try {
-      await window.nebula.settings.set({ curseforgeApiKey: keyDraft.trim() })
-      await ctx.refreshSettings()
-      const next = await window.nebula.curseforge.status()
-      setStatus(next)
-      if (next.configured) {
-        window.nebula.curseforge.versions().then(setVersions).catch(() => {})
-        ctx.notify('CurseForge connected', 'success')
-      } else {
-        ctx.notify('That key looks empty', 'error')
-      }
-    } catch (err: any) {
-      ctx.notify(err?.message ?? 'Could not save the key', 'error')
-    } finally {
-      setSavingKey(false)
-    }
-  }
+  }, [search])
 
   const install = async (mod: CurseForgeMod) => {
     if (!target) {
-      ctx.notify('Create or select an instance first.', 'error')
+      ctx.notify('Install or select a version first.', 'error')
       return
     }
     setBusyId(mod.id)
@@ -162,77 +125,14 @@ export default function CurseForge({
     }
   }
 
-  if (!status) {
-    return (
-      <div style={{ display: 'grid', placeItems: 'center', padding: 60 }}>
-        <Loader2 className="spin" />
-      </div>
-    )
-  }
-
-  if (!status.configured) {
-    return (
-      <div>
-        <div className="page-head">
-          <div>
-            <h1 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Flame size={24} style={{ color: '#f16436' }} /> CurseForge
-            </h1>
-            <p>Mods, modpacks, resource packs and shaders from the biggest Minecraft library.</p>
-          </div>
-        </div>
-
-        <div className="card cf-setup">
-          <div className="cf-setup-icon">
-            <KeyRound size={22} />
-          </div>
-          <h2>Connect CurseForge</h2>
-          <p className="sub">
-            CurseForge's API is free but personal — they require an API key rather than allowing anonymous access. Grab
-            one in a couple of clicks and the whole library opens up here.
-          </p>
-          <ol className="cf-steps">
-            <li>
-              Open{' '}
-              <button className="link" onClick={() => window.nebula.shell.openExternal('https://console.curseforge.com/')}>
-                console.curseforge.com <ExternalLink size={11} />
-              </button>{' '}
-              and sign in.
-            </li>
-            <li>Create an API key (any name, the free tier is plenty).</li>
-            <li>Paste it below — it stays on this computer in your launcher settings.</li>
-          </ol>
-          <div className="row" style={{ gap: 10, marginTop: 16 }}>
-            <input
-              className="input"
-              type="password"
-              placeholder="$2a$10$…"
-              value={keyDraft}
-              onChange={(e) => setKeyDraft(e.target.value)}
-              spellCheck={false}
-            />
-            <button className="btn primary" onClick={saveKey} disabled={savingKey || !keyDraft.trim()}>
-              {savingKey ? <Loader2 size={14} className="spin" /> : <Check size={14} />}
-              Connect
-            </button>
-          </div>
-          <div className="hint" style={{ marginTop: 10 }}>
-            {status.message ?? 'You can also set CURSEFORGE_API_KEY in the environment.'}
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div>
       <div className="page-head">
         <div>
           <h1 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Flame size={24} style={{ color: '#f16436' }} /> CurseForge
-            <span className="cf-live">connected</span>
           </h1>
-          <p>Search {TABS.find((t) => t.kind === kind)?.label.toLowerCase() ?? 'content'} and install straight into an instance.</p>
+          <p>Search {TABS.find((t) => t.kind === kind)?.label.toLowerCase() ?? 'content'} and install straight into a version.</p>
         </div>
         <div className="spacer" />
         {installed.length > 0 && (
@@ -364,7 +264,7 @@ export default function CurseForge({
                   <button
                     className="btn sm"
                     disabled={busyId === mod.id || !target}
-                    title={target ? `Install into ${target.name}` : 'Create an instance first'}
+                    title={target ? `Install into ${target.name}` : 'Install a version first'}
                     onClick={() => install(mod)}
                   >
                     {busyId === mod.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}

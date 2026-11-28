@@ -7,13 +7,13 @@ import UpdateNotice from './components/UpdateNotice'
 import AccountSetupModal from './components/AccountSetupModal'
 import CreateInstanceModal from './components/CreateInstanceModal'
 import Home from './pages/Home'
+import Luanti from './pages/Luanti'
 import Versions from './pages/Versions'
 import Modrinth from './pages/Modrinth'
 import CurseForge from './pages/CurseForge'
 import CurseForgeDetail from './pages/CurseForgeDetail'
 import Skins from './pages/Skins'
 import Modpacks from './pages/Modpacks'
-import Instances from './pages/Instances'
 import InstanceDetail from './pages/InstanceDetail'
 import Mods from './pages/Mods'
 import Downloads from './pages/Downloads'
@@ -34,6 +34,7 @@ import type {
 
 export type Route =
   | { name: 'home' }
+  | { name: 'luanti' }
   | { name: 'versions' }
   | {
       name: 'modrinth'
@@ -44,7 +45,6 @@ export type Route =
   | { name: 'curseforgeProject'; id: number; kind: CurseForgeKind }
   | { name: 'skins' }
   | { name: 'modpacks' }
-  | { name: 'instances' }
   | { name: 'instance'; id: string }
   | { name: 'version'; id: string }
   | { name: 'mods'; instanceId?: string }
@@ -111,10 +111,12 @@ const FALLBACK_SETTINGS: Settings = {
   theme: 'nebula',
   reduceMotion: false,
   curseforgeApiKey: '',
+  luantiPath: '',
+  luantiPlayerName: 'Player',
 }
 
 export default function App() {
-  const [route, setRoute] = useState<Route>({ name: 'home' })
+  const [route, setRoute] = useState<Route>({ name: 'luanti' })
   const [settings, setSettings] = useState<Settings | null>(null)
   const [info, setInfo] = useState<LauncherInfo | null>(null)
   const [instances, setInstances] = useState<Instance[]>([])
@@ -280,6 +282,7 @@ export default function App() {
 
   const navigate = useCallback((next: Route) => {
     setRoute(next)
+    if (next.name === 'luanti') setQuery('')
     const scroller = document.querySelector('.content')
     if (scroller) scroller.scrollTop = 0
   }, [])
@@ -349,10 +352,10 @@ export default function App() {
         if (input.install) {
           await install(instance.id)
         }
-        notify(`Created ${instance.name}`, 'success')
+        notify(`Installed ${instance.name}`, 'success')
         return instance
       } catch (err: any) {
-        notify(err?.message ?? 'Could not create instance', 'error')
+        notify(err?.message ?? 'Could not install this version', 'error')
         return null
       }
     },
@@ -449,9 +452,10 @@ export default function App() {
         <main className="main" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           <TopBar ctx={ctx} query={query} setQuery={setQuery} />
           <div className="content">
-            <JavaNotice ctx={ctx} />
+            {route.name !== 'luanti' && <JavaNotice ctx={ctx} />}
             <UpdateNotice ctx={ctx} />
             {route.name === 'home' && <Home ctx={ctx} />}
+            {route.name === 'luanti' && <Luanti ctx={ctx} query={query} />}
             {route.name === 'versions' && <Versions ctx={ctx} query={query} />}
             {route.name === 'modrinth' && (
               <Modrinth ctx={ctx} kind={route.kind} query={query} targetInstanceId={route.targetInstanceId} />
@@ -460,7 +464,6 @@ export default function App() {
             {route.name === 'curseforgeProject' && <CurseForgeDetail ctx={ctx} id={route.id} kind={route.kind} />}
             {route.name === 'skins' && <Skins ctx={ctx} />}
             {route.name === 'modpacks' && <Modpacks ctx={ctx} query={query} />}
-            {route.name === 'instances' && <Instances ctx={ctx} query={query} />}
             {route.name === 'instance' && <InstanceDetail ctx={ctx} id={route.id} />}
             {route.name === 'version' && <VersionDetail ctx={ctx} id={route.id} />}
             {route.name === 'mods' && <Mods ctx={ctx} instanceId={route.instanceId} />}

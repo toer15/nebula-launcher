@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, Coffee, Download, Loader2, Settings2 } from 'lucide-react'
 import type { AppContext } from '../App'
 import type { JavaRuntime } from '../types'
 
 /**
- * Shown automatically whenever no usable Java runtime is installed.
+ * Shown automatically whenever the required Java 21 runtime is not installed.
  * Minecraft cannot start without Java, so the launcher explains the
  * requirement and installs the official Temurin runtime in one click.
  */
@@ -30,12 +30,28 @@ export default function JavaNotice({ ctx }: { ctx: AppContext }) {
   useEffect(() => {
     return window.nebula.java.onProgress((payload) => {
       setProgress({ percent: payload.percent, detail: payload.detail })
-      if (payload.error) setError(payload.error)
+      if (payload.error) {
+        setError(payload.error)
+        return
+      }
+      // A download started from Settings or a version page also makes this
+      // notice obsolete; rescan without waiting for the next full refresh.
+      if (payload.percent >= 100) {
+        void refresh()
+        void ctx.refreshInfo()
+      }
     })
-  }, [])
+  }, [refresh, ctx.refreshInfo])
 
-  const known = runtimes ?? ctx.info?.javaRuntimes ?? null
-  const ready = (known ?? []).some((runtime) => runtime.major >= 17)
+  const known = useMemo(() => {
+    if (runtimes === null && !ctx.info) return null
+    const byPath = new Map<string, JavaRuntime>()
+    for (const runtime of [...(ctx.info?.javaRuntimes ?? []), ...(runtimes ?? [])]) {
+      byPath.set(runtime.path, runtime)
+    }
+    return [...byPath.values()]
+  }, [runtimes, ctx.info?.javaRuntimes])
+  const ready = (known ?? []).some((runtime) => runtime.major === 21)
 
   // Wait for the first real scan so installed-Java users never see a flash.
   if (known === null || ready || done) return null
@@ -111,7 +127,7 @@ export default function JavaNotice({ ctx }: { ctx: AppContext }) {
             Java {known[0].major}
             <Check size={11} />
           </b>
-          <small>Needs 17 or newer</small>
+          <small>Needs Java 21</small>
         </div>
       )}
     </div>

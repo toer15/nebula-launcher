@@ -108,6 +108,8 @@ export type Settings = {
   theme: 'nebula' | 'midnight' | 'aurora'
   reduceMotion: boolean
   curseforgeApiKey: string
+  luantiPath: string
+  luantiPlayerName: string
 }
 
 export type Progress = {
@@ -266,7 +268,7 @@ export type CurrentSkin = {
 
 export type CurseForgeStatus = {
   configured: boolean
-  source?: 'settings' | 'environment'
+  source?: 'settings' | 'environment' | 'proxy'
   message?: string
 }
 
@@ -312,6 +314,50 @@ export type CurseForgeSearchResult = {
   total: number
   index: number
   pageSize: number
+}
+
+/* ----------------------------------------------------------------- luanti */
+
+export type LuantiServer = {
+  id: string
+  name: string
+  address: string
+  port: number
+  gameid: string
+  version: string
+  clients: number
+  clientsMax: number
+  description: string
+  password: boolean
+  creative: boolean
+  damage: boolean
+  pvp: boolean
+  ping: number
+  uptime: number
+  url?: string
+  continent?: string
+  mapgen?: string
+}
+
+export type LuantiServerList = {
+  servers: LuantiServer[]
+  onlineServers: number
+  onlinePlayers: number
+  maxServers: number
+  maxPlayers: number
+  fetchedAt: number
+}
+
+export type LuantiStatus = {
+  installed: boolean
+  path?: string
+  version?: string
+  source: 'managed' | 'custom' | 'system' | 'missing'
+}
+
+export type LuantiInstallProgress = {
+  percent: number
+  detail: string
 }
 
 /* --------------------------------------------------------------- downloads */

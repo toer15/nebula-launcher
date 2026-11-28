@@ -5,7 +5,7 @@ import type { CurrentSkin, SkinEntry, SkinModel, SkinPage } from '../../shared/t
 import { activeMinecraftToken, activeProfile, activeStoredAccount, setSkin, syncActiveProfile } from './accounts'
 import { rootDir } from './paths'
 
-const UA = 'NebulaLauncher/1.1.3'
+const UA = 'NebulaLauncher/1.2.0'
 const MINESKIN = 'https://api.mineskin.org/v2'
 const TEXTURES = 'https://textures.minecraft.net/texture/'
 
@@ -215,7 +215,7 @@ export async function equipSkin(skin: SkinEntry): Promise<{ ok: boolean; usernam
   const account = activeStoredAccount()
   if (!account) throw new Error('Add an account first — skins are applied to a Minecraft profile.')
   if (account.type !== 'microsoft') {
-    throw new Error('Offline accounts cannot change skins. Add a Microsoft account in Accounts.')
+    throw new Error('Offline accounts cannot change skins. Add a Java account in Accounts.')
   }
 
   const token = await activeMinecraftToken()

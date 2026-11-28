@@ -602,10 +602,12 @@
 
 .mod-title b {
   font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 340px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  line-height: 1.35;
 }
 
 .mod-sub {
@@ -669,6 +671,7 @@
 }
 
 .download-icon {
+  position: relative;
   width: 34px;
   height: 34px;
   border-radius: 10px;
@@ -677,6 +680,51 @@
   background: rgba(255, 255, 255, 0.04);
   color: var(--muted);
   flex: none;
+}
+
+.download-icon.has-art {
+  overflow: visible;
+  border: 1px solid var(--border);
+  background: var(--panel-3);
+}
+
+.download-icon.has-art > img {
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  object-fit: cover;
+}
+
+.download-state {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: #0c0a16;
+  color: var(--muted);
+}
+
+.download-state svg {
+  width: 10px;
+  height: 10px;
+}
+
+.download-state.active {
+  color: var(--accent-2);
+}
+
+.download-state.done {
+  color: #86efac;
+}
+
+.download-state.failed,
+.download-state.cancelled {
+  color: #fda4af;
 }
 
 .download-row.active .download-icon {
@@ -702,14 +750,18 @@
 .download-top {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .download-top b {
   font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 .download-kind {
@@ -2223,6 +2275,21 @@
   flex: 0 0 auto;
 }
 
+.content-row .info b {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.content-row .info span {
+  display: block;
+  margin-top: 2px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
 .card-head {
   display: flex;
   align-items: center;
@@ -3428,5 +3495,558 @@ button.stat-tile:hover {
   }
   .account-pop {
     width: min(340px, calc(100vw - 32px));
+  }
+}
+
+/* ----------------------------------------------------------------- luanti */
+
+.luanti-page {
+  padding-bottom: 18px;
+}
+
+.luanti-head {
+  align-items: flex-end;
+}
+
+.luanti-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.luanti-head h1 svg {
+  color: var(--accent-2);
+}
+
+.luanti-eyebrow {
+  margin-bottom: 7px;
+}
+
+.badge.luanti-free {
+  gap: 5px;
+  background: rgba(34, 197, 94, 0.11);
+  border-color: rgba(34, 197, 94, 0.26);
+  color: #9ae6b4;
+}
+
+.badge.luanti-ready {
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.22);
+  color: #9ae6b4;
+  font-size: 10px;
+  vertical-align: 1px;
+}
+
+.luanti-install {
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+  margin-bottom: 22px;
+  padding: 18px;
+}
+
+.luanti-install.ready {
+  padding: 14px 18px;
+  border-color: rgba(34, 197, 94, 0.2);
+  background: linear-gradient(110deg, rgba(34, 197, 94, 0.07), rgba(255, 255, 255, 0.012) 58%);
+}
+
+.luanti-install-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid rgba(34, 197, 94, 0.2);
+  background: rgba(34, 197, 94, 0.1);
+  color: #86efac;
+}
+
+.luanti-install-icon.ready {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+}
+
+.luanti-install-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.luanti-install-copy h2 {
+  margin: 1px 0 4px;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+
+.luanti-install-copy p {
+  margin: 0;
+  max-width: 760px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.luanti-install-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.luanti-install-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.luanti-path {
+  display: block;
+  max-width: min(520px, 100%);
+  overflow: hidden;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.luanti-progress {
+  max-width: 560px;
+  margin-top: 12px;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.luanti-progress .row {
+  justify-content: space-between;
+  margin-bottom: 5px;
+  gap: 12px;
+}
+
+.luanti-error {
+  margin-top: 9px;
+  color: #fca5a5;
+  font-size: 12px;
+}
+
+.luanti-browser-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  margin: 0 0 13px;
+}
+
+.luanti-browser-head h2 {
+  margin: 0;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+
+.luanti-browser-head p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.luanti-browser-head p svg {
+  position: relative;
+  top: 1px;
+}
+
+.luanti-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+
+.luanti-name > span {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.luanti-name .input {
+  width: 145px;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.luanti-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-bottom: 13px;
+}
+
+.luanti-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: min(300px, 100%);
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--muted);
+}
+
+.luanti-search:focus-within {
+  border-color: rgba(139, 92, 246, 0.45);
+  background: rgba(139, 92, 246, 0.05);
+}
+
+.luanti-search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.luanti-search input::placeholder {
+  color: var(--muted);
+}
+
+.luanti-filters .chip {
+  height: 32px;
+  font-size: 11.5px;
+}
+
+.luanti-sort {
+  width: 138px;
+  height: 36px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.luanti-error-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 12px;
+  padding: 13px 15px;
+  border-color: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+  font-size: 12px;
+}
+
+.luanti-error-card p {
+  flex: 1;
+  min-width: 220px;
+  margin: 0;
+  color: var(--text-2);
+}
+
+.luanti-error-card .btn {
+  margin-left: auto;
+}
+
+.luanti-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 180px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.luanti-empty {
+  display: grid;
+  place-items: center;
+  gap: 5px;
+  min-height: 180px;
+  padding: 28px;
+  text-align: center;
+}
+
+.luanti-empty svg {
+  color: var(--muted);
+}
+
+.luanti-empty b {
+  font-size: 14px;
+}
+
+.luanti-empty p {
+  margin: 0 0 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.luanti-server-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.luanti-server {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.032), rgba(255, 255, 255, 0.012));
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.luanti-server:hover {
+  border-color: rgba(139, 92, 246, 0.28);
+  background: linear-gradient(180deg, rgba(139, 92, 246, 0.065), rgba(255, 255, 255, 0.014));
+}
+
+.luanti-server-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  border: 1px solid rgba(34, 197, 94, 0.17);
+  background: linear-gradient(145deg, rgba(34, 197, 94, 0.14), rgba(139, 92, 246, 0.08));
+  color: #9ae6b4;
+}
+
+.luanti-server-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.luanti-server-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.luanti-server-title > b {
+  overflow: hidden;
+  max-width: min(420px, 100%);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  letter-spacing: -0.005em;
+}
+
+.badge.luanti-game {
+  max-width: 170px;
+  overflow: hidden;
+  padding: 2px 7px;
+  border-color: rgba(148, 163, 184, 0.16);
+  background: rgba(148, 163, 184, 0.08);
+  color: var(--text-2);
+  font-size: 10px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.luanti-flag,
+.luanti-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 9.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.luanti-lock {
+  border-color: rgba(251, 191, 36, 0.22);
+  background: rgba(251, 191, 36, 0.07);
+  color: #fcd34d;
+}
+
+.luanti-server-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 4px 0 6px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+.luanti-server-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.luanti-server-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.luanti-server-meta b {
+  color: var(--text-2);
+  font-weight: 650;
+}
+
+.luanti-server-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.luanti-server-actions .btn {
+  height: 33px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.luanti-server-actions .btn.icon {
+  width: 33px;
+  padding: 0;
+}
+
+.luanti-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 16px;
+  padding: 0 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.luanti-footnote svg {
+  flex: none;
+  margin-top: 1px;
+  color: #86efac;
+}
+
+.password-field {
+  position: relative;
+}
+
+.password-field .input {
+  padding-right: 44px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: color 0.15s, background 0.15s;
+}
+
+.password-toggle:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (max-width: 900px) {
+  .luanti-server-desc {
+    -webkit-line-clamp: 2;
+  }
+
+  .luanti-server-title > b {
+    max-width: 250px;
+  }
+
+  .luanti-sort {
+    width: 128px;
+  }
+}
+
+@media (max-width: 720px) {
+  .luanti-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .luanti-browser-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .luanti-name {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .luanti-name .input {
+    flex: 1;
+    width: auto;
+  }
+
+  .luanti-toolbar .spacer {
+    display: none;
+  }
+
+  .luanti-search {
+    width: 100%;
+  }
+
+  .luanti-server {
+    align-items: flex-start;
+  }
+
+  .luanti-server-mark {
+    display: none;
+  }
+
+  .luanti-server-desc {
+    -webkit-line-clamp: 2;
+  }
+
+  .luanti-server-actions {
+    align-self: center;
+  }
+
+  .luanti-server-actions .btn.primary {
+    padding: 0 10px;
   }
 }

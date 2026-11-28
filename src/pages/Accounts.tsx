@@ -120,7 +120,7 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
       <div className="page-head">
         <div>
           <h1>Accounts</h1>
-          <p>Microsoft accounts for online play and skins, plus offline profiles for single-player.</p>
+          <p>Sign in with a Java account for online play and skins, or use an offline username for single-player.</p>
         </div>
       </div>
 
@@ -131,7 +131,7 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
             {ctx.accounts.length === 0 ? (
               <div className="empty" style={{ padding: 26 }}>
                 <b>No accounts yet</b>
-                <span>Sign in with Microsoft to play online and change your skin.</span>
+                <span>Log in with a Java account to play online and change your skin.</span>
               </div>
             ) : (
               <div className="stack" style={{ gap: 10 }}>
@@ -147,7 +147,7 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
                           <b>{account.username}</b>
                           {account.type === 'microsoft' ? (
                             <span className="badge microsoft">
-                              <ShieldCheck size={11} /> Microsoft
+                              <ShieldCheck size={11} /> Java account
                             </span>
                           ) : (
                             <span className="badge">Offline</span>
@@ -187,17 +187,17 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
             <h2 style={{ marginTop: 0 }}>Add an account</h2>
             <div className="row" style={{ gap: 8, marginBottom: 14 }}>
               <button className={`btn${adding === 'microsoft' ? ' primary' : ''}`} onClick={() => setAdding('microsoft')}>
-                <ShieldCheck size={14} /> Microsoft
+                <ShieldCheck size={14} /> Java account
               </button>
               <button className={`btn${adding === 'offline' ? ' primary' : ''}`} onClick={() => setAdding('offline')}>
-                <Plus size={14} /> Offline profile
+                <Plus size={14} /> Offline username
               </button>
             </div>
 
             {adding === 'microsoft' && (
               <div className="account-add">
                 <div className="field">
-                  <label>Azure client ID</label>
+                  <label>Microsoft app client ID</label>
                   <input
                     className="input"
                     placeholder="00000000-0000-0000-0000-000000000000"
@@ -206,8 +206,8 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
                     onBlur={() => clientId !== ctx.settings.microsoftClientId && saveClientId(clientId)}
                   />
                   <div className="hint">
-                    Register a free app in the Azure portal (personal Microsoft accounts, allow public client flows) and
-                    paste its client ID. It is only used to sign you in.
+                    Java account sign-in uses Microsoft. Register a free app in the Azure portal (personal Microsoft
+                    accounts, allow public client flows) and paste its client ID. It is only used for sign-in.
                   </div>
                 </div>
 
@@ -230,7 +230,7 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
                   <div className="row" style={{ gap: 8 }}>
                     <button className="btn primary" onClick={startMicrosoft} disabled={busy}>
                       {busy ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}
-                      Sign in with Microsoft
+                      Log in with Java account
                     </button>
                     <button
                       className="btn ghost sm"
@@ -246,7 +246,7 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
             {adding === 'offline' && (
               <div className="account-add">
                 <div className="field">
-                  <label>Profile name</label>
+                  <label>Username</label>
                   <div className="row" style={{ gap: 8 }}>
                     <input
                       className="input"
@@ -267,8 +267,8 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
 
             {!adding && (
               <div className="hint">
-                Signing in requests the Xbox Live and Minecraft Services scopes, so skins and online play work without a
-                separate login.
+                Java account sign-in requests the Xbox Live and Minecraft Services scopes, so skins and online play work
+                without a separate login.
               </div>
             )}
           </div>
@@ -291,7 +291,7 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
                     <b style={{ fontSize: 16 }}>{ctx.activeAccount.username}</b>
                     <div className="muted" style={{ fontSize: 12 }}>
                       {ctx.activeAccount.type === 'microsoft'
-                        ? (ctx.activeAccount.email ?? 'Microsoft account')
+                        ? (ctx.activeAccount.email ?? 'Java account')
                         : 'Offline profile'}
                     </div>
                   </div>
@@ -311,7 +311,7 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
           <div className="card">
             <h3 style={{ marginTop: 0 }}>How it works</h3>
             <ul className="tiny-list">
-              <li>Microsoft sign-in uses the device-code flow — no password ever touches the launcher.</li>
+              <li>Java account sign-in uses Microsoft’s device-code flow — no password ever touches the launcher.</li>
               <li>Refresh tokens are stored locally so you stay signed in between sessions.</li>
               <li>Skins are applied through the official Minecraft Services skin endpoint.</li>
               <li>Each account keeps its own skin, so switching profiles switches what the game shows.</li>

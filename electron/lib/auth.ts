@@ -19,7 +19,7 @@ export type DeviceCode = {
 // openid/profile/email let us read the Microsoft account email from the id_token
 // so the account menu can show it without a second consent screen.
 const SCOPE = 'XboxLive.signin offline_access openid profile email'
-const UA = 'NebulaLauncher/1.1.3'
+const UA = 'NebulaLauncher/1.2.0'
 
 function decodeJwtPayload(token?: string): Record<string, any> | null {
   if (!token) return null
@@ -57,7 +57,7 @@ export async function startDeviceFlow(clientId: string): Promise<DeviceCode> {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': UA },
     body: new URLSearchParams({ client_id: clientId, scope: SCOPE }).toString(),
   })
-  if (!res.ok) throw new Error(`Microsoft device code request failed (${res.status}). Check your client ID.`)
+  if (!res.ok) throw new Error(`Java account sign-in could not start with Microsoft (${res.status}). Check your app client ID.`)
   return (await res.json()) as DeviceCode
 }
 
@@ -96,9 +96,9 @@ export async function refreshMicrosoftToken(
       scope: SCOPE,
     }).toString(),
   })
-  if (!res.ok) throw new Error('Microsoft refresh failed. Sign in again.')
+  if (!res.ok) throw new Error('Your Java account session expired. Log in again.')
   const data = (await res.json()) as TokenResponse
-  if (!data.access_token) throw new Error('Microsoft refresh returned no token. Sign in again.')
+  if (!data.access_token) throw new Error('Java account sign-in returned no token. Log in again.')
   return { access_token: data.access_token, refresh_token: data.refresh_token, id_token: data.id_token }
 }
 
@@ -129,7 +129,7 @@ async function xsts(xblToken: string) {
   })
   if (!res.ok) {
     const body = await res.text()
-    if (body.includes('2148916233')) throw new Error('This Microsoft account has no Xbox profile. Create one at xbox.com first.')
+    if (body.includes('2148916233')) throw new Error('This Java account has no Xbox profile. Create one at xbox.com first.')
     if (body.includes('2148916238')) throw new Error('This account is a child account and needs an adult in a Microsoft family.')
     throw new Error(`XSTS authorization failed (${res.status}).`)
   }
@@ -194,7 +194,7 @@ export async function loginWithMicrosoft(
     if (token.error === 'expired_token') throw new Error('The sign-in code expired. Please start again.')
     if (token.error === 'authorization_declined') throw new Error('Sign-in was declined.')
     if (token.error) throw new Error(token.error_description ?? token.error)
-    if (!token.access_token) throw new Error('Microsoft did not return an access token.')
+    if (!token.access_token) throw new Error('Java account sign-in did not return an access token.')
 
     onStatus('Authenticating with Xbox Live…')
     const profile = await exchangeMicrosoftToken(token.access_token)

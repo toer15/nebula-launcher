@@ -39,7 +39,7 @@ export default function VersionUninstallModal({
       const freed = result.freedBytes > 0 ? ` · ${formatBytes(result.freedBytes)} freed` : ''
       const affected = result.affectedInstances.length
       const reinstall =
-        affected > 0 ? ` · ${affected} instance${affected === 1 ? '' : 's'} need${affected === 1 ? 's' : ''} a reinstall` : ''
+        affected > 0 ? ` · ${affected} version${affected === 1 ? '' : 's'} need${affected === 1 ? 's' : ''} a reinstall` : ''
       ctx.notify(
         result.removed ? `Uninstalled Minecraft ${versionId}${freed}${reinstall}` : `No downloaded files found for Minecraft ${versionId}`,
         result.removed ? 'success' : 'info',
@@ -69,9 +69,9 @@ export default function VersionUninstallModal({
       }
     >
       <div className="hint" style={{ marginTop: 4 }}>
-        This removes the downloaded game and loader files for this version from this PC. Your instances, worlds, mods,
-        configs and backups stay on disk. Any instance using this version will need to download the files again before it
-        can play.
+        This removes the downloaded game and loader files for this version from this PC. Your versions, worlds, mods,
+        configs and backups stay on disk. Any version using these files will need to download them again before it can
+        play.
       </div>
       {error && (
         <div className="inline-alert" style={{ marginTop: 14 }}>

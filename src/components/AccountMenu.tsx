@@ -190,7 +190,7 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
         </span>
         <span className="account-trigger-copy">
           <b>{name}</b>
-          <small>{isMicrosoft ? (email ?? 'Microsoft account') : hasAccount ? 'Offline profile' : 'Not signed in'}</small>
+          <small>{isMicrosoft ? (email ?? 'Java account') : hasAccount ? 'Offline profile' : 'Not signed in'}</small>
         </span>
         <ChevronDown size={14} className={`account-trigger-chev${open ? ' open' : ''}`} />
       </button>
@@ -204,11 +204,11 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
             </div>
             <div className="account-pop-id">
               <b>{name}</b>
-              <span className="account-pop-email">{isMicrosoft ? (email ?? 'Microsoft account') : hasAccount ? 'Offline profile' : 'Sign in to play online'}</span>
+              <span className="account-pop-email">{isMicrosoft ? (email ?? 'Java account') : hasAccount ? 'Offline profile' : 'Log in to play online'}</span>
               <div className="account-badges">
                 {isMicrosoft ? (
                   <span className="badge microsoft">
-                    <ShieldCheck size={10} /> Microsoft
+                    <ShieldCheck size={10} /> Java account
                   </span>
                 ) : hasAccount ? (
                   <span className="badge">Offline</span>
@@ -239,7 +239,7 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
                   ctx.openAccountSetup()
                 }}
               >
-                Sign in again
+                Log in again
               </button>
             </div>
           )}
@@ -248,7 +248,7 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
             <div className="account-facts">
               <div>
                 <span>
-                  <Mail size={12} /> Microsoft email
+                  <Mail size={12} /> Account email
                 </span>
                 <b>{email ?? (isMicrosoft ? 'Not available yet' : '—')}</b>
               </div>
@@ -282,8 +282,8 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
             <div className="account-signed-out">
               <ShieldCheck size={18} />
               <div>
-                <b>No Minecraft account selected</b>
-                <span>Sign in with Microsoft to play online, wear skins and launch with your real profile.</span>
+                <b>No Java account selected</b>
+                <span>Log in with your Java account to play online, wear skins and launch with your real profile.</span>
               </div>
               <button
                 className="btn primary sm"
@@ -292,7 +292,7 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
                   ctx.openAccountSetup()
                 }}
               >
-                Sign in
+                Log in
               </button>
             </div>
           )}
@@ -310,7 +310,7 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
             <MenuAction
               icon={Plus}
               label="Add Another Account"
-              hint="Add a free profile or another Microsoft account"
+              hint="Add an offline username or another Java account"
               onClick={() => {
                 close()
                 ctx.openAccountSetup()
@@ -344,7 +344,7 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
                       />
                       <span className="account-switch-meta">
                         <b>{entry.username}</b>
-                        <small>{entry.type === 'microsoft' ? (entry.email ?? 'Microsoft account') : 'Offline profile'}</small>
+                        <small>{entry.type === 'microsoft' ? (entry.email ?? 'Java account') : 'Offline profile'}</small>
                       </span>
                       {active ? (
                         <span className="account-current">
@@ -390,8 +390,8 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
             <div className="account-confirm">
               <b>Sign out of {name}?</b>
               <span>
-                This removes the Microsoft session from Nebula. Your instances, worlds and settings are kept — you can
-                sign back in at any time.
+                This removes the Java account session from Nebula. Your versions, worlds and settings are kept — you can
+                log back in at any time.
               </span>
               <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
                 <button className="btn ghost sm" onClick={() => setConfirmOut(false)} disabled={busy === 'logout'}>
@@ -407,7 +407,7 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
 
           <div className="account-pop-foot">
             <span>
-              {isMicrosoft ? 'Signed in with Microsoft' : 'Nebula Launcher'} · profile refreshed{' '}
+              {isMicrosoft ? 'Signed in with Java account' : 'Nebula Launcher'} · profile refreshed{' '}
               {relative(profile?.refreshedAt)}
             </span>
             {verified && (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Download, ExternalLink, FolderOpen, Loader2, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { Boxes, Database, Download, ExternalLink, FolderOpen, Loader2, Package, Puzzle, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react'
 import type { AppContext } from '../App'
 import type { ContentKind, InstalledContent, Instance } from '../types'
 
@@ -139,7 +139,7 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
       <div className="page-head">
         <div>
           <h1>Mods</h1>
-          <p>Everything installed across your instances — toggle, update or remove it here.</p>
+          <p>Everything installed across your versions — toggle, update or remove it here.</p>
         </div>
         <div className="spacer" />
         <button className="btn" onClick={checkUpdates} disabled={checking || ctx.instances.length === 0}>
@@ -150,7 +150,7 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
 
       <div className="row wrap" style={{ gap: 10, marginBottom: 16 }}>
         <select className="select" style={{ width: 220 }} value={filterInstance} onChange={(e) => setFilterInstance(e.target.value)}>
-          <option value="all">All instances</option>
+          <option value="all">All versions</option>
           {ctx.instances.map((i) => (
             <option key={i.id} value={i.id}>
               {i.name} · {i.mcVersion}
@@ -198,12 +198,24 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
                 {row.entry.iconUrl ? (
                   <img className="mod-icon" src={row.entry.iconUrl} alt="" loading="lazy" />
                 ) : (
-                  <div className="mod-icon icon-fallback">{row.entry.kind.slice(0, 1).toUpperCase()}</div>
+                  <div className="mod-icon icon-fallback">
+                    {row.entry.kind === 'mod' ? (
+                      <Puzzle size={18} />
+                    ) : row.entry.kind === 'resourcepack' ? (
+                      <Package size={18} />
+                    ) : row.entry.kind === 'shader' ? (
+                      <Sparkles size={18} />
+                    ) : row.entry.kind === 'datapack' ? (
+                      <Database size={18} />
+                    ) : (
+                      <Boxes size={18} />
+                    )}
+                  </div>
                 )}
 
                 <div className="mod-info">
                   <div className="mod-title">
-                    <b>{row.entry.title}</b>
+                    <b title={row.entry.title}>{row.entry.title}</b>
                     {row.entry.provider && <span className={`badge provider ${row.entry.provider}`}>{row.entry.provider}</span>}
                     {pending && <span className="badge update">update {pending.latest}</span>}
                     {!row.entry.enabled && <span className="badge">disabled</span>}

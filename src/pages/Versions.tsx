@@ -1,20 +1,77 @@
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import {
+  ArrowDownWideNarrow,
+  ArrowUpWideNarrow,
+  Boxes,
+  Clock,
+  Flame,
+  Layers,
+  Package,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+} from 'lucide-react'
 import type { AppContext } from '../App'
 import type { MinecraftVersion } from '../types'
-import VersionCard from '../components/VersionCard'
+import VersionCard, { hueFor, isPreRelease, typeLabel } from '../components/VersionCard'
 import VersionUninstallModal from '../components/VersionUninstallModal'
+import heroArt from '../assets/hero.jpg'
 
-type Filter = 'release' | 'snapshot' | 'old' | 'all'
+const PAGE = 60
 
-const PAGE = 120
+type Kind = 'all' | 'release' | 'snapshot' | 'prerelease' | 'historical'
+type Collection = 'all' | 'recent' | 'popular' | 'installed'
+type Sort = 'newest' | 'oldest'
+
+const KINDS: { key: Kind; label: string }[] = [
+  { key: 'all', label: 'All versions' },
+  { key: 'release', label: 'Releases' },
+  { key: 'snapshot', label: 'Snapshots' },
+  { key: 'prerelease', label: 'Pre-releases & RCs' },
+  { key: 'historical', label: 'Historical' },
+]
+
+const COLLECTIONS: { key: Collection; label: string; icon: typeof Flame }[] = [
+  { key: 'all', label: 'Everything', icon: Layers },
+  { key: 'recent', label: 'Recently released', icon: Clock },
+  { key: 'popular', label: 'Popular', icon: Flame },
+  { key: 'installed', label: 'Installed', icon: Package },
+]
+
+/** Historically popular Java versions, used for the "Popular" collection. */
+const POPULAR = new Set([
+  '1.21.4',
+  '1.21.1',
+  '1.20.6',
+  '1.20.1',
+  '1.20',
+  '1.19.2',
+  '1.18.2',
+  '1.17.1',
+  '1.16.5',
+  '1.15.2',
+  '1.14.4',
+  '1.12.2',
+  '1.11.2',
+  '1.10.2',
+  '1.8.9',
+  '1.7.10',
+  '1.6.4',
+  '1.5.2',
+])
 
 export default function Versions({ ctx, query }: { ctx: AppContext; query: string }) {
   const [versions, setVersions] = useState<MinecraftVersion[]>([])
-  const [filter, setFilter] = useState<Filter>('release')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [kind, setKind] = useState<Kind>('all')
+  const [collection, setCollection] = useState<Collection>('all')
+  const [sort, setSort] = useState<Sort>('newest')
   const [visible, setVisible] = useState(PAGE)
+  const [busyId, setBusyId] = useState<string | null>(null)
   const [downloaded, setDownloaded] = useState<Set<string>>(new Set())
   const [uninstallId, setUninstallId] = useState<string | null>(null)
 
@@ -22,23 +79,23 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
     setLoading(true)
     setError(null)
     try {
-      const data = await window.nebula.versions.list(force)
-      setVersions(data.versions)
-      setDownloaded(new Set(data.downloaded ?? []))
-    } catch (err: any) {
-      setError(err?.message ?? 'Could not load the version list')
+      const list = await window.nebula.versions.list(force)
+      setVersions(list.versions)
+      setDownloaded(new Set(list.downloaded ?? []))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load the Mojang version manifest.')
     } finally {
       setLoading(false)
     }
   }
 
   useEffect(() => {
-    load()
+    void load()
   }, [])
 
   useEffect(() => {
     setVisible(PAGE)
-  }, [filter, query])
+  }, [search, kind, collection, sort, query])
 
   const refreshDownloaded = async () => {
     try {
@@ -49,90 +106,321 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
     }
   }
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return versions.filter((v) => {
-      if (filter === 'release' && v.type !== 'release') return false
-      if (filter === 'snapshot' && v.type !== 'snapshot') return false
-      if (filter === 'old' && v.type !== 'old_alpha' && v.type !== 'old_beta') return false
-      if (q && !v.id.toLowerCase().includes(q)) return false
-      return true
-    })
-  }, [versions, filter, query])
+  const installedVersions = useMemo(() => {
+    const set = new Set<string>()
+    for (const instance of ctx.instances) if (instance.installed) set.add(instance.mcVersion)
+    return set
+  }, [ctx.instances])
 
   const instanceFor = (version: string) =>
-    ctx.instances.find((i) => i.mcVersion === version && i.installed) ??
-    ctx.instances.find((i) => i.mcVersion === version)
+    ctx.instances.find((entry) => entry.mcVersion === version && entry.installed)
+
+  const filtered = useMemo(() => {
+    const term = (search || query).trim().toLowerCase()
+    const now = Date.now()
+    const recentCutoff = now - 1000 * 60 * 60 * 24 * 365
+
+    let list = versions.filter((version) => {
+      if (term && !version.id.toLowerCase().includes(term)) return false
+      if (kind === 'release' && version.type !== 'release') return false
+      if (kind === 'snapshot' && version.type !== 'snapshot') return false
+      if (kind === 'prerelease' && !(version.type === 'snapshot' && isPreRelease(version.id))) return false
+      if (kind === 'historical' && !(version.type === 'old_beta' || version.type === 'old_alpha')) return false
+      if (collection === 'recent' && new Date(version.releaseTime).getTime() < recentCutoff) return false
+      if (collection === 'popular' && !POPULAR.has(version.id)) return false
+      if (collection === 'installed' && !installedVersions.has(version.id)) return false
+      return true
+    })
+
+    list = list.sort((a, b) => {
+      const at = new Date(a.releaseTime).getTime()
+      const bt = new Date(b.releaseTime).getTime()
+      return sort === 'newest' ? bt - at : at - bt
+    })
+
+    return list
+  }, [versions, search, query, kind, collection, sort, installedVersions])
+
+  const counts = useMemo(() => {
+    let releases = 0
+    let snapshots = 0
+    let historical = 0
+    for (const version of versions) {
+      if (version.type === 'release') releases++
+      else if (version.type === 'snapshot') snapshots++
+      else historical++
+    }
+    return { releases, snapshots, historical }
+  }, [versions])
+
+  const openVersion = (version: MinecraftVersion) => {
+    ctx.navigate({ name: 'version', id: version.id })
+  }
+
+  const installVersion = (version: MinecraftVersion) => {
+    const existing = ctx.instances.find((entry) => entry.mcVersion === version.id)
+    if (existing) {
+      setBusyId(version.id)
+      void ctx.install(existing.id).finally(() => setBusyId(null))
+      return
+    }
+    setBusyId(version.id)
+    ctx.openCreate(version.id)
+    window.setTimeout(() => setBusyId(null), 700)
+  }
+
+  const playVersion = (version: MinecraftVersion) => {
+    const instance = instanceFor(version.id)
+    if (instance) ctx.navigate({ name: 'instance', id: instance.id })
+  }
 
   return (
-    <div>
-      <div className="page-head">
-        <div>
-          <h1>Minecraft Versions</h1>
-          <p>Every release, snapshot, alpha and beta Mojang publishes — download and play.</p>
+    <div className="library">
+      <div className="library-hero">
+        <div className="library-hero-copy">
+          <span className="eyebrow">
+            <Boxes size={13} /> Minecraft Version Library
+          </span>
+          <h1>Every Minecraft version, in one place.</h1>
+          <p>
+            Browse the complete Java Edition manifest — releases, snapshots, pre-releases and the classic Alpha and
+            Beta builds. Each version keeps its own mods, worlds and settings.
+          </p>
+          <div className="library-hero-actions">
+            <button className="btn primary" onClick={() => ctx.openCreate()}>
+              <Plus size={15} /> New version
+            </button>
+            <button className="btn ghost" onClick={() => void load(true)} disabled={loading}>
+              <RefreshCw size={14} className={loading ? 'spin' : ''} /> Refresh manifest
+            </button>
+          </div>
         </div>
-        <div className="spacer" />
-        <button className="btn ghost" onClick={() => load(true)} disabled={loading}>
-          <RefreshCw size={15} className={loading ? 'spin' : ''} /> Refresh
-        </button>
+
+        <div className="library-stats">
+          <div className="library-stat">
+            <span>Total versions</span>
+            <strong>{versions.length.toLocaleString()}</strong>
+          </div>
+          <div className="library-stat">
+            <span>Releases</span>
+            <strong>{counts.releases}</strong>
+          </div>
+          <div className="library-stat">
+            <span>Snapshots</span>
+            <strong>{counts.snapshots}</strong>
+          </div>
+          <div className="library-stat">
+            <span>Historical</span>
+            <strong>{counts.historical}</strong>
+          </div>
+        </div>
       </div>
 
-      <div className="chip-row" style={{ marginBottom: 18 }}>
-        {(['release', 'snapshot', 'old', 'all'] as Filter[]).map((f) => (
-          <button key={f} className={`chip${filter === f ? ' active' : ''}`} onClick={() => setFilter(f)}>
-            {f === 'release' ? 'Releases' : f === 'snapshot' ? 'Snapshots' : f === 'old' ? 'Alpha & Beta' : 'All versions'}
-          </button>
-        ))}
-        <span className="muted" style={{ marginLeft: 12 }}>
-          {filtered.length} of {versions.length} versions
+      <div className="section-head">
+        <h2>Your versions</h2>
+        <span className="muted">
+          {ctx.instances.length} version{ctx.instances.length === 1 ? '' : 's'}
         </span>
       </div>
 
+      {ctx.instances.length === 0 ? (
+        <div className="empty" style={{ marginBottom: 30 }}>
+          <Boxes size={22} />
+          <strong>No versions yet</strong>
+          <span>Download a version below and it will appear here, ready to play.</span>
+        </div>
+      ) : (
+        <div className="instance-grid" style={{ marginBottom: 30 }}>
+          {ctx.instances.map((instance) => {
+            const progress = ctx.states[instance.id]?.progress
+            const installing = progress && progress.stage !== 'Done'
+            return (
+              <div
+                key={instance.id}
+                className="instance-card"
+                onClick={() => ctx.navigate({ name: 'instance', id: instance.id })}
+              >
+                <div className="instance-art" style={{ filter: `hue-rotate(${hueFor(instance.mcVersion)}deg)` }}>
+                  <img src={instance.iconUrl ?? heroArt} alt="" />
+                  <span className="instance-art-tag">{instance.loader !== 'vanilla' ? instance.loader : 'Vanilla'}</span>
+                </div>
+                <div className="instance-body">
+                  <div className="instance-title-row">
+                    <strong>{instance.name}</strong>
+                    {instance.installed ? (
+                      <span className="badge installed">Ready</span>
+                    ) : (
+                      <span className="badge">Not installed</span>
+                    )}
+                  </div>
+                  <span className="instance-sub">
+                    {instance.mcVersion}
+                    {instance.loader !== 'vanilla' ? ` · ${instance.loader}` : ''}
+                  </span>
+                  {instance.description && <p className="instance-desc">{instance.description}</p>}
+                  {installing && (
+                    <div className="progress" style={{ marginTop: 8 }}>
+                      <i style={{ width: `${Math.round((progress.current / Math.max(progress.total, 1)) * 100)}%` }} />
+                    </div>
+                  )}
+                  <div className="instance-actions">
+                    {instance.installed ? (
+                      <button
+                        className="btn primary sm"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          ctx.launch(instance.id)
+                        }}
+                      >
+                        <Play size={13} /> Play
+                      </button>
+                    ) : (
+                      <button
+                        className="btn sm"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          ctx.install(instance.id)
+                        }}
+                      >
+                        Install
+                      </button>
+                    )}
+                    <button
+                      className="btn ghost sm"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        ctx.navigate({ name: 'instance', id: instance.id })
+                      }}
+                    >
+                      Manage
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      <div className="section-head">
+        <h2>Browse versions</h2>
+        <span className="muted">
+          {filtered.length.toLocaleString()} shown
+          {filtered.length !== versions.length ? ` of ${versions.length.toLocaleString()}` : ''}
+        </span>
+      </div>
+
+      <div className="library-toolbar">
+        <label className="library-search">
+          <Search size={15} />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search versions — try 1.20.1, 1.8.9 or 23w"
+            spellCheck={false}
+          />
+        </label>
+
+        <div className="library-sort">
+          <button
+            className={`chip${sort === 'newest' ? ' active' : ''}`}
+            onClick={() => setSort('newest')}
+          >
+            <ArrowDownWideNarrow size={13} /> Newest
+          </button>
+          <button className={`chip${sort === 'oldest' ? ' active' : ''}`} onClick={() => setSort('oldest')}>
+            <ArrowUpWideNarrow size={13} /> Oldest
+          </button>
+        </div>
+      </div>
+
+      <div className="chip-row" style={{ marginBottom: 10 }}>
+        {COLLECTIONS.map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            className={`chip${collection === key ? ' active' : ''}`}
+            onClick={() => setCollection(key)}
+          >
+            <Icon size={13} /> {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="chip-row" style={{ marginBottom: 22 }}>
+        {KINDS.map(({ key, label }) => (
+          <button key={key} className={`chip${kind === key ? ' active' : ''}`} onClick={() => setKind(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
       {error && (
-        <div className="install-panel" style={{ borderColor: 'rgba(239,68,68,.4)', background: 'rgba(239,68,68,.08)' }}>
-          {error}
+        <div className="install-panel" style={{ borderColor: 'rgba(248,113,113,.4)', marginBottom: 20 }}>
+          <strong>Could not load the version manifest</strong>
+          <span>{error}</span>
+          <button className="btn sm" onClick={() => void load(true)}>
+            Retry
+          </button>
         </div>
       )}
 
       {loading ? (
         <div className="versions-grid">
-          {Array.from({ length: 12 }).map((_, i) => (
-            <div key={i} className="skeleton" style={{ height: 190 }} />
+          {Array.from({ length: 12 }).map((_, index) => (
+            <div key={index} className="skeleton version-skeleton" />
           ))}
         </div>
       ) : filtered.length === 0 ? (
         <div className="empty">
-          <b>No versions match</b>
-          <span>Try a different search or switch the filter.</span>
+          <Sparkles size={22} />
+          <strong>No versions match those filters</strong>
+          <span>Try clearing the search or switching to “All versions”.</span>
+          <button
+            className="btn sm"
+            onClick={() => {
+              setSearch('')
+              setKind('all')
+              setCollection('all')
+            }}
+          >
+            Reset filters
+          </button>
         </div>
       ) : (
         <>
           <div className="versions-grid">
-            {filtered.slice(0, visible).map((version) => {
-              const instance = instanceFor(version.id)
-              return (
-                <VersionCard
-                  key={version.id}
-                  version={version}
-                  installed={Boolean(instance?.installed)}
-                  downloaded={downloaded.has(version.id)}
-                  onOpen={() => ctx.navigate({ name: 'version', id: version.id })}
-                  onInstall={() => (instance ? void ctx.install(instance.id) : ctx.openCreate(version.id))}
-                  onPlay={() => instance?.installed && ctx.navigate({ name: 'instance', id: instance.id })}
-                  onUninstall={() => setUninstallId(version.id)}
-                />
-              )
-            })}
+            {filtered.slice(0, visible).map((version) => (
+              <VersionCard
+                key={version.id}
+                version={version}
+                installed={installedVersions.has(version.id)}
+                downloaded={downloaded.has(version.id)}
+                busy={busyId === version.id}
+                onOpen={openVersion}
+                onInstall={installVersion}
+                onPlay={playVersion}
+                onUninstall={() => setUninstallId(version.id)}
+              />
+            ))}
           </div>
+
           {visible < filtered.length && (
             <div className="load-more">
-              <button className="btn" onClick={() => setVisible((v) => v + PAGE)}>
-                Show more versions ({filtered.length - visible} left)
+              <button className="btn" onClick={() => setVisible((value) => value + PAGE)}>
+                Show more versions
+                <span className="muted">
+                  {Math.min(PAGE, filtered.length - visible)} of {filtered.length - visible}
+                </span>
               </button>
             </div>
           )}
         </>
       )}
+
+      <p className="library-footnote">
+        Version data comes from the official Mojang version manifest. {typeLabel('release')} builds are stable;
+        snapshots and pre-releases may be unstable.
+      </p>
 
       {uninstallId && (
         <VersionUninstallModal

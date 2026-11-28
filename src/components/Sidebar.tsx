@@ -4,9 +4,9 @@ import {
   Compass,
   Download,
   Flame,
+  Gamepad2,
   Home,
   Layers,
-  Package,
   Puzzle,
   Settings,
   Shirt,
@@ -24,12 +24,23 @@ export default function Sidebar({ ctx }: { ctx: AppContext }) {
   const groups: {
     label: string
     items: { key: string; label: string; icon: typeof Home; onClick: () => void; count?: number }[]
-  }[] = [
+  }[  ] = [
+    {
+      label: 'Free play',
+      items: [
+        {
+          key: 'luanti',
+          label: 'Luanti',
+          icon: Gamepad2,
+          onClick: () => navigate({ name: 'luanti' }),
+        },
+      ],
+    },
     {
       label: 'Library',
       items: [
         { key: 'home', label: 'Home', icon: Home, onClick: () => navigate({ name: 'home' }) },
-        { key: 'instances', label: 'Instances', icon: Package, onClick: () => navigate({ name: 'instances' }), count: installed },
+        { key: 'versions', label: 'Versions', icon: Layers, onClick: () => navigate({ name: 'versions' }), count: installed },
         { key: 'mods', label: 'Mods', icon: Puzzle, onClick: () => navigate({ name: 'mods' }) },
         { key: 'downloads', label: 'Downloads', icon: Download, onClick: () => navigate({ name: 'downloads' }), count: activeDownloads },
       ],
@@ -43,15 +54,11 @@ export default function Sidebar({ ctx }: { ctx: AppContext }) {
         { key: 'modpacks', label: 'Modpacks', icon: Boxes, onClick: () => navigate({ name: 'modpacks' }) },
       ],
     },
-    {
-      label: 'Minecraft',
-      items: [{ key: 'versions', label: 'Versions', icon: Layers, onClick: () => navigate({ name: 'versions' }) }],
-    },
   ]
 
   const isActive = (key: string) =>
     active === key ||
-    (key === 'instances' && active === 'instance') ||
+    (key === 'versions' && (active === 'version' || active === 'instance')) ||
     (key === 'modrinth' && (active === 'modrinth' || active === 'project')) ||
     (key === 'curseforge' && (active === 'curseforge' || active === 'curseforgeProject'))
 
@@ -119,7 +126,7 @@ export default function Sidebar({ ctx }: { ctx: AppContext }) {
           </div>
           <div className="who">
             <b>{activeAccount?.username ?? 'Player'}</b>
-            <span>{activeAccount?.type === 'microsoft' ? 'Microsoft account' : 'Offline account'}</span>
+            <span>{activeAccount?.type === 'microsoft' ? 'Java account' : 'Offline account'}</span>
           </div>
         </button>
       </div>

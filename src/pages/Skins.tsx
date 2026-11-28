@@ -406,8 +406,8 @@ export default function Skins({ ctx }: { ctx: AppContext }) {
                   <UserRound size={16} />
                 </div>
                 <div>
-                  <b>No Microsoft account</b>
-                  <span>Sign in from Accounts to wear these skins.</span>
+                  <b>No Java account</b>
+                  <span>Log in from Accounts to wear these skins.</span>
                 </div>
               </div>
             )}

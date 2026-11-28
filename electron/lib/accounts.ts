@@ -34,7 +34,7 @@ type LiveMinecraftProfile = {
 
 const TOKEN_TTL = 1000 * 60 * 60 * 12
 const PROFILE_TTL = 1000 * 45
-const UA = 'NebulaLauncher/1.1.3'
+const UA = 'NebulaLauncher/1.2.0'
 
 const file = () => path.join(rootDir(), 'accounts.json')
 
@@ -218,7 +218,7 @@ async function freshMicrosoftToken(account: StoredAccount): Promise<string> {
 
   if (!account.refreshToken || !account.clientId) {
     if (cachedValid) return account.accessToken as string
-    throw new Error('Your Microsoft session expired. Sign in again from the Accounts tab.')
+    throw new Error('Your Java account session expired. Log in again from the Accounts tab.')
   }
 
   // Concurrent profile reads share one refresh instead of each rotating the token.
@@ -236,7 +236,7 @@ async function freshMicrosoftToken(account: StoredAccount): Promise<string> {
         markEmailBackfillAttempted(account.id, account.accessTokenAt)
         return account.accessToken as string
       }
-      throw new Error('Your Microsoft session expired. Sign in again from the Accounts tab.')
+      throw new Error('Your Java account session expired. Log in again from the Accounts tab.')
     }
 
     const profile = await exchangeMicrosoftToken(refreshed.access_token)

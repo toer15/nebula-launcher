@@ -35,7 +35,7 @@ import {
 import { installMrpack } from './lib/mrpack'
 import { createInstance, deleteInstance, duplicateInstance, getInstance, listInstances, readMeta, removeContentEntry, updateInstance } from './lib/instances'
 import { contentDir, listContent, recordContent, removeContent, toggleContent } from './lib/mods'
-import { ensureDirs, gameDir, instanceDir, instancesDir, metaDir, rootDir, versionsDir } from './lib/paths'
+import { ensureDirs, gameDir, instanceDir, instancesDir, luantiDir, metaDir, rootDir, versionsDir } from './lib/paths'
 import { getSettings, setSettings } from './lib/store'
 import {
   curseforgeStatus,
@@ -52,6 +52,7 @@ import {
   type CfKind,
 } from './lib/curseforge'
 import { browseSkins, currentSkin, downloadSkin, equipSkin, importSkin, listFavourites, playerSkin, toggleFavourite } from './lib/skins'
+import { installLuanti, launchLuanti, listLuantiServers, luantiStatus } from './lib/luanti'
 import {
   cancelDownload,
   clearFinished,
@@ -72,7 +73,7 @@ import { checkForUpdates, downloadUpdate, getUpdateState, installUpdate } from '
 
 const installs = new Map<string, AbortController>()
 const processes = new Map<string, { child: ChildProcess; startedAt: number }>()
-const UA = 'NebulaLauncher/1.1.3'
+const UA = 'NebulaLauncher/1.2.0'
 
 function progressToDownload(id: string, progress: Progress) {
   updateDownload(id, {
@@ -306,6 +307,38 @@ export function registerIpc() {
       throw err
     }
   })
+
+  ipcMain.handle('luanti:status', () => luantiStatus())
+  ipcMain.handle('luanti:servers', () => listLuantiServers())
+  ipcMain.handle('luanti:install', (event) =>
+    installLuanti((progress) => event.sender.send('luanti:progress', progress)),
+  )
+  ipcMain.handle('luanti:choose', async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Choose your Luanti installation',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Luanti client', extensions: process.platform === 'win32' ? ['exe'] : ['*'] },
+        { name: 'All files', extensions: ['*'] },
+      ],
+    })
+    const chosen = result.filePaths[0]
+    if (result.canceled || !chosen) return luantiStatus()
+
+    setSettings({ luantiPath: chosen })
+    const status = await luantiStatus()
+    if (!status.installed || !status.version) {
+      setSettings({ luantiPath: '' })
+      throw new Error('That file is not a working Luanti client. Choose the luanti executable itself.')
+    }
+    return status
+  })
+  ipcMain.handle('luanti:openFolder', async () => {
+    const status = await luantiStatus()
+    await shell.openPath(status.path ? path.dirname(status.path) : luantiDir())
+    return true
+  })
+  ipcMain.handle('luanti:launch', (_e, opts: any) => launchLuanti(opts))
 
   ipcMain.handle('modrinth:search', (_e, params: any) => search(params))
   ipcMain.handle('modrinth:project', (_e, id: string) => getProject(id))
@@ -675,7 +708,7 @@ export function registerIpc() {
   })
 
   ipcMain.handle('accounts:microsoftStart', async (_e, clientId: string) => {
-    if (!clientId) throw new Error('Add a Microsoft client ID in Settings first.')
+    if (!clientId) throw new Error('Add a Microsoft app client ID to enable Java account sign-in.')
     return startDeviceFlow(clientId)
   })
 

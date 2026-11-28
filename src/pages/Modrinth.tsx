@@ -85,7 +85,7 @@ export default function Modrinth({
 
   const install = async (hit: ModrinthSearchHit) => {
     if (!target) {
-      ctx.notify('Create an instance first, then install content into it.', 'error')
+      ctx.notify('Install a version first, then add content to it.', 'error')
       return
     }
     setBusyId(hit.project_id)
@@ -113,7 +113,7 @@ export default function Modrinth({
             <span style={{ color: '#1bd96a', fontWeight: 800, letterSpacing: '-0.02em' }}>modrinth</span>
             <span style={{ color: 'var(--muted)', fontWeight: 400, fontSize: 20 }}>/ {kindLabel}</span>
           </h1>
-          <p>Discover amazing Minecraft content — install straight into an instance.</p>
+          <p>Discover amazing Minecraft content — install straight into a version.</p>
         </div>
         <div className="spacer" />
         {installed.length > 0 && (
@@ -202,7 +202,7 @@ export default function Modrinth({
                   className="btn sm"
                   onClick={() => install(hit)}
                   disabled={busyId === hit.project_id || !target}
-                  title={target ? `Install into ${target.name}` : 'Create an instance first'}
+                  title={target ? `Install into ${target.name}` : 'Install a version first'}
                 >
                   {busyId === hit.project_id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
                   Add

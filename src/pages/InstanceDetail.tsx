@@ -68,7 +68,7 @@ const TABS = [
   { key: 'version', label: 'Version & Loader', icon: Layers },
   { key: 'logs', label: 'Logs & Diagnostics', icon: ScrollText },
   { key: 'java', label: 'Java', icon: Coffee },
-  { key: 'settings', label: 'Instance Settings', icon: Settings },
+  { key: 'settings', label: 'Version Settings', icon: Settings },
 ] as const
 
 type TabKey = (typeof TABS)[number]['key']
@@ -77,8 +77,8 @@ type InstallableKind = 'mod' | 'resourcepack' | 'shader' | 'datapack'
 const CONTENT_COPY: Record<string, { title: string; blurb: string; empty: string }> = {
   mods: {
     title: 'Mods',
-    blurb: 'Gameplay mods loaded by this instance only. Toggle a mod off to keep it installed but disabled.',
-    empty: 'No mods yet. Browse Modrinth or drop a .jar into this instance’s mods folder.',
+    blurb: 'Gameplay mods loaded by this version only. Toggle a mod off to keep it installed but disabled.',
+    empty: 'No mods yet. Browse Modrinth or drop a .jar into this version’s mods folder.',
   },
   resourcepacks: {
     title: 'Resource Packs',
@@ -87,7 +87,7 @@ const CONTENT_COPY: Record<string, { title: string; blurb: string; empty: string
   },
   shaders: {
     title: 'Shader Packs',
-    blurb: 'Shader bundles for Iris or OptiFine. Each instance keeps its own shaderpacks folder.',
+    blurb: 'Shader bundles for Iris or OptiFine. Each version keeps its own shaderpacks folder.',
     empty: 'No shader packs yet. Install Iris and a shader pack to get started.',
   },
   datapacks: {
@@ -310,10 +310,10 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
   if (!instance) {
     return (
       <div className="empty">
-        <b>Instance not found</b>
+        <b>Version not found</b>
         <span>It may have been deleted.</span>
-        <button className="btn sm" onClick={() => ctx.navigate({ name: 'instances' })}>
-          Back to instances
+        <button className="btn sm" onClick={() => ctx.navigate({ name: 'versions' })}>
+          Back to versions
         </button>
       </div>
     )
@@ -324,6 +324,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
   const percent = progress ? Math.min(100, Math.round((progress.current / Math.max(progress.total, 1)) * 100)) : 0
   const required = requiredJava(instance.mcVersion)
   const activeJava = runtimes.find((runtime) => runtime.major === required) ?? runtimes[0]
+  const javaReady = Boolean(activeJava && activeJava.major === required)
   const tabCounts: Partial<Record<TabKey, number | undefined>> = {
     mods: stats?.mods ?? counts.mod,
     resourcepacks: stats?.resourcePacks ?? counts.resourcepack,
@@ -369,7 +370,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
   const removeContent = (item: InstalledContent) =>
     setConfirm({
       title: `Remove ${item.title}?`,
-      body: `This deletes ${item.file} from the instance’s ${item.kind === 'mod' ? 'mods' : item.kind === 'shader' ? 'shaderpacks' : item.kind === 'resourcepack' ? 'resourcepacks' : 'data pack'} folder. It can be installed again at any time.`,
+      body: `This deletes ${item.file} from the version’s ${item.kind === 'mod' ? 'mods' : item.kind === 'shader' ? 'shaderpacks' : item.kind === 'resourcepack' ? 'resourcepacks' : 'data pack'} folder. It can be installed again at any time.`,
       label: 'Remove',
       action: async () => {
         await window.nebula.content.remove(id, item.file)
@@ -390,7 +391,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
         javaPath: draft.javaPath,
       })
       await ctx.refresh()
-      ctx.notify('Instance settings saved', 'success')
+      ctx.notify('Version settings saved', 'success')
     })
 
   const installVersion = () =>
@@ -448,7 +449,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="panel-actions">
             {kind === 'datapack' && (
               <select className="select" value={datapackWorld} onChange={(event) => setDatapackWorld(event.target.value)}>
-                <option value="">Instance data packs</option>
+                <option value="">Version data packs</option>
                 {worlds.map((world) => (
                   <option key={world.folder} value={world.folder}>
                     World · {world.name}
@@ -545,9 +546,23 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="list">
             {items.map((item) => (
               <div key={`${item.world ?? ''}-${item.file}`} className="list-row content-row">
-                {item.iconUrl ? <img src={item.iconUrl} alt="" /> : <div className="icon-fallback" />}
+                {item.iconUrl ? (
+                  <img src={item.iconUrl} alt="" loading="lazy" />
+                ) : (
+                  <div className="icon-fallback">
+                    {item.kind === 'mod' ? (
+                      <Puzzle size={15} />
+                    ) : item.kind === 'resourcepack' ? (
+                      <Package size={15} />
+                    ) : item.kind === 'shader' ? (
+                      <Sparkles size={15} />
+                    ) : (
+                      <Database size={15} />
+                    )}
+                  </div>
+                )}
                 <div className="info">
-                  <b>{item.title}</b>
+                  <b title={item.title}>{item.title}</b>
                   <span>
                     {item.versionName} · {item.file}
                     {item.world ? ` · world ${item.world}` : ''}
@@ -577,7 +592,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
 
   return (
     <div className="instance-workspace">
-      <button className="btn ghost sm" onClick={() => ctx.navigate({ name: 'instances' })} style={{ marginBottom: 14 }}>
+      <button className="btn ghost sm" onClick={() => ctx.navigate({ name: 'versions' })} style={{ marginBottom: 14 }}>
         <ArrowLeft size={13} /> Version library
       </button>
 
@@ -741,7 +756,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="grid-2">
             <div className="card">
               <div className="card-head">
-                <h3>Instance</h3>
+                <h3>Version</h3>
                 <span className="badge">{instance.installed ? 'Installed' : 'Setup pending'}</span>
               </div>
               <div className="kv">
@@ -774,7 +789,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                 <button className="btn ghost sm" onClick={() => setTab('version')}>
                   <Layers size={12} /> Version & loader
                 </button>
-                {!activeJava && (
+                {!javaReady && (
                   <button className="btn sm" onClick={() => setTab('java')}>
                     <Coffee size={12} /> Get Java
                   </button>
@@ -794,12 +809,12 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                       const copy = await window.nebula.instances.duplicate(id)
                       await ctx.refresh()
                       if (copy) ctx.navigate({ name: 'instance', id: copy.id })
-                      ctx.notify('Instance duplicated', 'success')
+                      ctx.notify('Version duplicated', 'success')
                     })
                   }
                   disabled={busy !== null}
                 >
-                  {busy === 'dup' ? <Loader2 size={13} className="spin" /> : <Copy size={13} />} Duplicate instance
+                  {busy === 'dup' ? <Loader2 size={13} className="spin" /> : <Copy size={13} />} Duplicate version
                 </button>
                 <button className="btn" onClick={() => setTab('backups')}>
                   <Archive size={13} /> Create a backup
@@ -814,7 +829,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                   }
                   disabled={busy !== null}
                 >
-                  {busy === 'export' ? <Loader2 size={13} className="spin" /> : <Download size={13} />} Export instance
+                  {busy === 'export' ? <Loader2 size={13} className="spin" /> : <Download size={13} />} Export version
                 </button>
                 <button className="btn" onClick={() => setTab('configs')}>
                   <FileCog size={13} /> Edit configurations
@@ -829,7 +844,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="card">
             <div className="card-head">
               <h3>Launch log</h3>
-              <span className="muted">Live output from this instance’s game process</span>
+              <span className="muted">Live output from this version’s game process</span>
             </div>
             <div className="log">
               {state?.logs?.length ? state.logs.slice(-80).join('\n') : 'No output yet — press Play to launch.'}
@@ -846,7 +861,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="panel-head">
             <div>
               <h2>Modpacks</h2>
-              <p>Modpacks bundle a curated set of mods, configs and worlds into one installable instance.</p>
+              <p>Modpacks bundle a curated set of mods, configs and worlds into one installable version.</p>
             </div>
             <button className="btn primary sm" onClick={() => ctx.navigate({ name: 'modpacks' })}>
               <Plus size={13} /> Browse modpacks
@@ -907,7 +922,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           ) : (
             <div className="empty">
               <Boxes size={22} />
-              <b>This is a manually built instance</b>
+              <b>This is a manually built version</b>
               <span>
                 It was created from a Minecraft version rather than a modpack, so there is no pack manifest to manage.
                 Browse modpacks to create a one-click instance.
@@ -925,7 +940,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="panel-head">
             <div>
               <h2>Worlds</h2>
-              <p>Every save lives inside this instance, so different versions and modpacks never share worlds.</p>
+              <p>Every save lives inside this version, so different versions and modpacks never share worlds.</p>
             </div>
             <div className="panel-actions">
               <button className="btn ghost sm" onClick={() => window.nebula.instances.openFolder(id, 'saves')}>
@@ -1111,7 +1126,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                     onClick={() =>
                       setConfirm({
                         title: `Restore ${backup.name}?`,
-                        body: 'Files in this backup overwrite the matching files in the instance. Anything newer that is not in the backup is kept.',
+                        body: 'Files in this backup overwrite the matching files in the version. Anything newer that is not in the backup is kept.',
                         label: 'Restore',
                         action: async () => {
                           await window.nebula.backups.restore(id, backup.id)
@@ -1156,7 +1171,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="panel-head">
             <div>
               <h2>Screenshots</h2>
-              <p>Press F2 in-game to capture — screenshots stay inside this instance’s folder.</p>
+              <p>Press F2 in-game to capture — screenshots stay inside this version’s folder.</p>
             </div>
             <div className="panel-actions">
               <button className="btn ghost sm" onClick={() => window.nebula.screenshots.open(id)}>
@@ -1319,7 +1334,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="panel-head">
             <div>
               <h2>Performance</h2>
-              <p>Real measurements from this instance: disk usage, installed content and the JVM it launches with.</p>
+              <p>Real measurements from this version: disk usage, installed content and the JVM it launches with.</p>
             </div>
           </div>
 
@@ -1327,7 +1342,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
             <div className="stat-tile">
               <HardDrive size={16} />
               <b>{bytes(stats?.diskBytes)}</b>
-              <span>Instance size</span>
+              <span>Version size</span>
             </div>
             <div className="stat-tile">
               <Puzzle size={16} />
@@ -1406,7 +1421,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
               <div className="card-head">
                 <h3>Java runtime</h3>
                 <span className={`badge${activeJava?.major === required ? ' installed' : ''}`}>
-                  {activeJava?.major === required ? 'Recommended' : activeJava ? 'Compatible' : 'Missing'}
+                  {activeJava?.major === required ? 'Installed' : activeJava ? 'Mismatch' : 'Missing'}
                 </span>
               </div>
               <div className="kv">
@@ -1432,7 +1447,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                   <ShieldAlert size={14} />
                   <span>
                     {activeJava
-                      ? `Java ${activeJava.major} is newer than Java ${required}. It usually works, but install Java ${required} if the game or a mod fails to start.`
+                      ? `Java ${activeJava.major} is installed, but Java ${required} is required for this version. Download Java ${required} to match exactly.`
                       : `Java ${required} is required to launch this version. Install it from the Java tab.`}
                   </span>
                 </div>
@@ -1450,7 +1465,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="panel-head">
             <div>
               <h2>Version & Loader</h2>
-              <p>What this instance runs. Changing the version or loader marks the files for a reinstall.</p>
+              <p>What this version runs. Changing the version or loader marks the files for a reinstall.</p>
             </div>
             <button className="btn primary sm" onClick={installVersion} disabled={busy !== null}>
               {busy === 'reinstall' ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />} Reinstall files
@@ -1524,7 +1539,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
               </div>
               <div className="inline-alert warn">
                 <ShieldAlert size={14} />
-                <span>Saving marks this instance as not installed. Run “Reinstall files” afterwards to download the new runtime.</span>
+                <span>Saving marks this version as not installed. Run “Reinstall files” afterwards to download the new runtime.</span>
               </div>
               <button
                 className="btn primary sm"
@@ -1555,7 +1570,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="panel-head">
             <div>
               <h2>Logs & Diagnostics</h2>
-              <p>Latest session logs, crash reports and the live launcher output for this instance.</p>
+              <p>Latest session logs, crash reports and the live launcher output for this version.</p>
             </div>
             <div className="panel-actions">
               <button className="btn ghost sm" onClick={() => window.nebula.logs.open(id)}>
@@ -1641,7 +1656,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
               <h3>Diagnostics</h3>
             </div>
             <div className="kv">
-              <span>Instance folder</span>
+              <span>Version folder</span>
               <b className="mono ellipsis">{ctx.info?.userData}/instances/{id}</b>
             </div>
             <div className="kv">
@@ -1670,10 +1685,12 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                 and it will be used automatically.
               </p>
             </div>
-            <button className="btn primary sm" onClick={installJava} disabled={javaBusy}>
-              {javaBusy ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
-              {javaBusy ? 'Installing…' : `Download Java ${required}`}
-            </button>
+            {!javaReady && (
+              <button className="btn primary sm" onClick={installJava} disabled={javaBusy}>
+                {javaBusy ? <Loader2 size={13} className="spin" /> : <Download size={13} />}
+                {javaBusy ? 'Installing…' : `Download Java ${required}`}
+              </button>
+            )}
           </div>
 
           <div className="card java-status-card">
@@ -1685,7 +1702,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                 {activeJava?.major === required
                   ? `Java ${required} is installed`
                   : activeJava
-                    ? `Java ${activeJava.major} detected — Java ${required} recommended`
+                    ? `Java ${activeJava.major} detected — Java ${required} required`
                     : `Java ${required} is not installed`}
               </b>
               <span>
@@ -1725,7 +1742,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                 <div className="runtime-list">
                   {runtimes.map((runtime) => (
                     <div key={runtime.path} className="runtime-row">
-                      <span className={`runtime-badge${runtime.major >= required ? ' ok' : ''}`}>
+                      <span className={`runtime-badge${runtime.major === required ? ' ok' : ''}`}>
                         {runtime.major}
                       </span>
                       <div className="info">
@@ -1742,7 +1759,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
 
             <div className="card">
               <div className="card-head">
-                <h3>Instance Java override</h3>
+                <h3>Version Java override</h3>
               </div>
               <p className="hint">
                 Leave empty to use the managed runtime Nebula selects automatically. Point this at a java.exe only if you
@@ -1772,15 +1789,15 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
         <div className="tab-panel">
           <div className="panel-head">
             <div>
-              <h2>Instance Settings</h2>
-              <p>Only this instance is affected. Every instance has its own folder, memory and launch arguments.</p>
+              <h2>Version Settings</h2>
+              <p>Only this version is affected. Every version has its own folder, memory and launch arguments.</p>
             </div>
           </div>
 
           <div className="split-cards">
             <div className="card" style={{ maxWidth: 640 }}>
               <div className="field">
-                <label>Instance name</label>
+                <label>Version name</label>
                 <input className="input" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
               </div>
               <div className="field">
@@ -1788,7 +1805,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                 <textarea
                   className="input"
                   rows={2}
-                  placeholder="What is this instance for?"
+                  placeholder="What is this version for?"
                   value={draft.description ?? ''}
                   onChange={(event) => setDraft({ ...draft, description: event.target.value })}
                 />
@@ -1837,7 +1854,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                     className="btn"
                     onClick={() => window.nebula.instances.openFolder(id)}
                   >
-                    <FolderOpen size={13} /> Open instance folder
+                    <FolderOpen size={13} /> Open version folder
                   </button>
                   <button
                     className="btn"
@@ -1846,7 +1863,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                         const copy = await window.nebula.instances.duplicate(id)
                         await ctx.refresh()
                         if (copy) ctx.navigate({ name: 'instance', id: copy.id })
-                        ctx.notify('Instance duplicated', 'success')
+                        ctx.notify('Version duplicated', 'success')
                       })
                     }
                   >
@@ -1872,25 +1889,25 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                   <ShieldAlert size={15} />
                 </div>
                 <p className="hint">
-                  Deleting removes this instance’s game folder, worlds, mods and backups from disk. This cannot be undone.
+                  Deleting removes this version’s game folder, worlds, mods and backups from disk. This cannot be undone.
                 </p>
                 <button
                   className="btn danger sm"
                   onClick={() =>
                     setConfirm({
                       title: `Delete ${instance.name}?`,
-                      body: 'The whole instance folder — worlds, mods, configs and backups — is permanently removed.',
-                      label: 'Delete instance',
+                      body: 'The whole version folder — worlds, mods, configs and backups — is permanently removed.',
+                      label: 'Delete version',
                       action: async () => {
                         await window.nebula.instances.remove(id)
                         await ctx.refresh()
-                        ctx.navigate({ name: 'instances' })
-                        ctx.notify('Instance deleted', 'success')
+                        ctx.navigate({ name: 'versions' })
+                        ctx.notify('Version deleted', 'success')
                       },
                     })
                   }
                 >
-                  <Trash2 size={13} /> Delete instance
+                  <Trash2 size={13} /> Delete version
                 </button>
               </div>
             </div>
