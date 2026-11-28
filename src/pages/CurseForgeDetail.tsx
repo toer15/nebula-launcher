@@ -5,7 +5,7 @@ import type { CurseForgeFile, CurseForgeKind, CurseForgeMod, Instance } from '..
 import { formatCount } from '../components/ContentCard'
 import Modal from '../components/Modal'
 import { installedPack, useInstalledContent } from '../lib/installed'
-import { checkCompatibility, curseforgeRequirement } from '../lib/compat'
+import { checkCompatibility, curseforgeFilesRequirement } from '../lib/compat'
 
 function sanitize(html: string) {
   return html
@@ -27,6 +27,7 @@ export default function CurseForgeDetail({
   const [mod, setMod] = useState<CurseForgeMod | null>(null)
   const [description, setDescription] = useState('')
   const [files, setFiles] = useState<CurseForgeFile[]>([])
+  const [allFiles, setAllFiles] = useState<CurseForgeFile[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<number | null>(null)
@@ -59,6 +60,24 @@ export default function CurseForgeDetail({
         if (!cancelled) setLoading(false)
       }
     })()
+    return () => {
+      cancelled = true
+    }
+  }, [id])
+
+  // Recommendations use the project's real file list, not the sparse
+  // latestFiles shortcut, so the version they name is always accurate.
+  useEffect(() => {
+    let cancelled = false
+    setAllFiles(null)
+    window.nebula.curseforge
+      .files(id, {})
+      .then((list) => {
+        if (!cancelled) setAllFiles(list)
+      })
+      .catch(() => {
+        if (!cancelled) setAllFiles(null)
+      })
     return () => {
       cancelled = true
     }
@@ -161,7 +180,8 @@ export default function CurseForgeDetail({
   }
 
   const compatible = files.slice(0, 20)
-  const compat = checkCompatibility(target, kind, curseforgeRequirement(mod, kind), ctx.instances)
+  const requirementFiles = allFiles && allFiles.length > 0 ? allFiles : mod.latestFiles ?? []
+  const compat = checkCompatibility(target, kind, curseforgeFilesRequirement(requirementFiles, kind), ctx.instances)
 
   return (
     <div>
