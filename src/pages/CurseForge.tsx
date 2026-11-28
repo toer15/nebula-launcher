@@ -5,7 +5,7 @@ import type { CurseForgeCategory, CurseForgeKind, CurseForgeMod, Instance } from
 import { formatCount } from '../components/ContentCard'
 import Modal from '../components/Modal'
 import { installedPack, useInstalledContent } from '../lib/installed'
-import { checkCompatibility, curseforgeRequirement } from '../lib/compat'
+import { checkCompatibility, curseforgeFilesRequirement, curseforgeRequirement } from '../lib/compat'
 
 const TABS: { kind: CurseForgeKind; label: string }[] = [
   { kind: 'mod', label: 'Mods' },
@@ -46,6 +46,7 @@ export default function CurseForge({
   const [categories, setCategories] = useState<CurseForgeCategory[]>([])
   const [busyId, setBusyId] = useState<number | null>(null)
   const [removingPack, setRemovingPack] = useState<Instance | null>(null)
+  const [actualCompat, setActualCompat] = useState<Record<number, { compatible: boolean; notice?: string }>>({})
 
   const installedInstances = ctx.instances.filter((i) => i.installed)
   const [targetId, setTargetId] = useState(installedInstances[0]?.id ?? '')
@@ -70,6 +71,54 @@ export default function CurseForge({
   useEffect(() => {
     if (!target && installedInstances[0]) setTargetId(installedInstances[0].id)
   }, [target, installedInstances])
+
+  // latestFiles only proves compatibility when it contains the selected version.
+  // For everything it leaves out, ask CurseForge for the project's real files so
+  // older builds that do support the chosen version and loader aren't blocked.
+  useEffect(() => {
+    setActualCompat({})
+    if (kind === 'modpack' || !target || items.length === 0) return
+
+    let cancelled = false
+    const loaderFilter = kind === 'mod' && target.loader !== 'vanilla' ? target.loader : undefined
+    const queue = items.filter(
+      (mod) => !checkCompatibility(target, kind, curseforgeRequirement(mod, kind), ctx.instances).compatible,
+    )
+    if (queue.length === 0) return
+
+    const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+      for (;;) {
+        const mod = queue.shift()
+        if (!mod || cancelled) return
+        let verdict: { compatible: boolean; notice?: string }
+        try {
+          const files = await window.nebula.curseforge.files(mod.id, {
+            gameVersion: target.mcVersion,
+            loader: loaderFilter,
+          })
+          verdict =
+            files.length > 0
+              ? { compatible: true }
+              : checkCompatibility(
+                  target,
+                  kind,
+                  curseforgeFilesRequirement(await window.nebula.curseforge.files(mod.id, {}), kind),
+                  ctx.instances,
+                )
+        } catch {
+          // A failed compatibility check must never block an install.
+          verdict = { compatible: true }
+        }
+        if (cancelled) return
+        setActualCompat((prev) => ({ ...prev, [mod.id]: verdict }))
+      }
+    })
+    void Promise.all(workers)
+
+    return () => {
+      cancelled = true
+    }
+  }, [items, targetId, kind])
 
   const search = useCallback(
     async (nextPage = 0) => {
@@ -109,9 +158,9 @@ export default function CurseForge({
       ctx.notify('Install or select a version first.', 'error')
       return
     }
-    const compatibility = checkCompatibility(target, kind, curseforgeRequirement(mod, kind), ctx.instances)
-    if (!compatibility.compatible) {
-      ctx.notify(compatibility.notice ?? 'Not compatible with this version.', 'error')
+    const verified = actualCompat[mod.id]
+    if (verified && !verified.compatible) {
+      ctx.notify(verified.notice ?? 'Not compatible with this version.', 'error')
       return
     }
     setBusyId(mod.id)
@@ -170,6 +219,16 @@ export default function CurseForge({
     } finally {
       setBusyId(null)
     }
+  }
+
+  /** latestFiles is a fast positive hint; older builds are confirmed against the real files. */
+  const compatibilityFor = (mod: CurseForgeMod) => {
+    const quick = checkCompatibility(target, kind, curseforgeRequirement(mod, kind), ctx.instances)
+    if (quick.compatible) return quick
+    const verified = actualCompat[mod.id]
+    if (verified) return verified
+    // Still checking: don't block content that may have compatible older files.
+    return { compatible: true }
   }
 
   const removePack = async (instance: Instance) => {
@@ -287,7 +346,7 @@ export default function CurseForge({
             const contentEntry = installed[String(mod.id)]
             const pack = kind === 'modpack' ? installedPack(ctx.instances, mod.id, 'curseforge') : null
             const added = kind === 'modpack' ? Boolean(pack) : Boolean(contentEntry)
-            const compat = checkCompatibility(target, kind, curseforgeRequirement(mod, kind), ctx.instances)
+            const compat = compatibilityFor(mod)
             return (
               <div
                 key={mod.id}

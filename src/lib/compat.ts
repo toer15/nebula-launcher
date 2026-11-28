@@ -1,4 +1,4 @@
-import type { CurseForgeMod, Instance, ModrinthSearchHit } from '../types'
+import type { CurseForgeFile, CurseForgeMod, Instance, ModrinthSearchHit } from '../types'
 
 export type LoadableKind = 'mod' | 'resourcepack' | 'shader' | 'datapack' | 'world' | 'modpack'
 
@@ -96,14 +96,19 @@ export function modrinthRequirement(hit: ModrinthSearchHit, kind: LoadableKind):
   }
 }
 
-export function curseforgeRequirement(mod: CurseForgeMod, kind: LoadableKind): ContentRequirement {
-  const gameVersions = (mod.latestFiles ?? []).flatMap((file) => file.gameVersions ?? [])
+/** Builds requirements from a real file list (not the project's latest-files shortcut). */
+export function curseforgeFilesRequirement(files: CurseForgeFile[], kind: LoadableKind): ContentRequirement {
+  const gameVersions = files.flatMap((file) => file.gameVersions ?? [])
   const mcVersions = gameVersions.filter((value) => /^\d+\.\d+(\.\d+)?$/.test(value))
   const loaders =
     kind === 'mod'
       ? Array.from(new Set(gameVersions.map((value) => value.toLowerCase()).filter(isLoader)))
       : []
   return { mcVersions, loaders }
+}
+
+export function curseforgeRequirement(mod: CurseForgeMod, kind: LoadableKind): ContentRequirement {
+  return curseforgeFilesRequirement(mod.latestFiles ?? [], kind)
 }
 
 /**
