@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Download, Flame, Loader2, Search, Trash2 } from 'lucide-react'
+import { AlertTriangle, Check, Download, Flame, Loader2, Search, Trash2 } from 'lucide-react'
 import type { AppContext } from '../App'
 import type { CurseForgeCategory, CurseForgeKind, CurseForgeMod, Instance } from '../types'
 import { formatCount } from '../components/ContentCard'
 import Modal from '../components/Modal'
 import { installedPack, useInstalledContent } from '../lib/installed'
+import { checkCompatibility, curseforgeRequirement } from '../lib/compat'
 
 const TABS: { kind: CurseForgeKind; label: string }[] = [
   { kind: 'mod', label: 'Mods' },
@@ -106,6 +107,11 @@ export default function CurseForge({
   const install = async (mod: CurseForgeMod) => {
     if (!target) {
       ctx.notify('Install or select a version first.', 'error')
+      return
+    }
+    const compatibility = checkCompatibility(target, kind, curseforgeRequirement(mod, kind), ctx.instances)
+    if (!compatibility.compatible) {
+      ctx.notify(compatibility.notice ?? 'Not compatible with this version.', 'error')
       return
     }
     setBusyId(mod.id)
@@ -281,10 +287,11 @@ export default function CurseForge({
             const contentEntry = installed[String(mod.id)]
             const pack = kind === 'modpack' ? installedPack(ctx.instances, mod.id, 'curseforge') : null
             const added = kind === 'modpack' ? Boolean(pack) : Boolean(contentEntry)
+            const compat = checkCompatibility(target, kind, curseforgeRequirement(mod, kind), ctx.instances)
             return (
               <div
                 key={mod.id}
-                className={`content-card${added ? ' dimmed' : ''}`}
+                className={`content-card${added ? ' dimmed' : ''}${!compat.compatible ? ' incompatible' : ''}`}
                 onClick={() => ctx.navigate({ name: 'curseforgeProject', id: mod.id, kind })}
               >
                 {mod.logo ? (
@@ -306,6 +313,12 @@ export default function CurseForge({
                   <div className="desc" style={{ fontSize: 12, color: 'var(--text-2)', lineHeight: 1.45 }}>
                     {mod.summary}
                   </div>
+                  {!added && compat.notice && (
+                    <div className="content-note">
+                      <AlertTriangle size={12} />
+                      <span>{compat.notice}</span>
+                    </div>
+                  )}
                   <div className="foot" style={{ marginTop: 2 }}>
                     <span>
                       <Download size={12} /> {formatCount(mod.downloadCount)}
@@ -359,8 +372,14 @@ export default function CurseForge({
                   ) : (
                     <button
                       className="btn sm"
-                      disabled={busyId === mod.id || !target}
-                      title={target ? `Install into ${target.name}` : 'Install a version first'}
+                      disabled={busyId === mod.id || !target || !compat.compatible}
+                      title={
+                        !compat.compatible
+                          ? compat.notice
+                          : target
+                            ? `Install into ${target.name}`
+                            : 'Install a version first'
+                      }
                       onClick={() => install(mod)}
                     >
                       {busyId === mod.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}

@@ -6,6 +6,7 @@ import ContentCard, { formatCount } from '../components/ContentCard'
 import Modal from '../components/Modal'
 import { installedPack } from '../lib/installed'
 import { installProjectToInstance } from '../lib/modrinth'
+import { checkCompatibility, modrinthRequirement } from '../lib/compat'
 
 const TABS = [
   { kind: 'mod', label: 'Mods' },
@@ -133,6 +134,11 @@ export default function Modrinth({
     }
     if (!target) {
       ctx.notify('Install a version first, then add content to it.', 'error')
+      return
+    }
+    const compatibility = checkCompatibility(target, kind, modrinthRequirement(hit, kind), ctx.instances)
+    if (!compatibility.compatible) {
+      ctx.notify(compatibility.notice ?? 'Not compatible with this version.', 'error')
       return
     }
     setBusyId(hit.project_id)
@@ -270,12 +276,15 @@ export default function Modrinth({
           {hits.map((hit) => {
             const pack = kind === 'modpack' ? installedPack(ctx.instances, hit.project_id) : null
             const added = kind === 'modpack' ? Boolean(pack) : Boolean(installed[hit.project_id])
+            const compat = checkCompatibility(target, kind, modrinthRequirement(hit, kind), ctx.instances)
             return (
               <ContentCard
                 key={hit.project_id}
                 hit={hit}
                 busy={busyId === hit.project_id}
                 dimmed={added}
+                incompatible={!compat.compatible}
+                notice={added ? undefined : compat.notice}
                 onOpen={() => ctx.openProject(hit.project_id, kind)}
                 action={
                   kind === 'modpack' ? (
@@ -322,8 +331,14 @@ export default function Modrinth({
                     <button
                       className="btn sm"
                       onClick={() => install(hit)}
-                      disabled={busyId === hit.project_id || !target}
-                      title={target ? `Install into ${target.name}` : 'Install a version first'}
+                      disabled={busyId === hit.project_id || !target || !compat.compatible}
+                      title={
+                        !compat.compatible
+                          ? compat.notice
+                          : target
+                            ? `Install into ${target.name}`
+                            : 'Install a version first'
+                      }
                     >
                       {busyId === hit.project_id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
                       Add

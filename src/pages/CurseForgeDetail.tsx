@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Check, Download, ExternalLink, Flame, Loader2, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, Download, ExternalLink, Flame, Loader2, Trash2 } from 'lucide-react'
 import type { AppContext } from '../App'
 import type { CurseForgeFile, CurseForgeKind, CurseForgeMod, Instance } from '../types'
 import { formatCount } from '../components/ContentCard'
 import Modal from '../components/Modal'
 import { installedPack, useInstalledContent } from '../lib/installed'
+import { checkCompatibility, curseforgeRequirement } from '../lib/compat'
 
 function sanitize(html: string) {
   return html
@@ -160,6 +161,7 @@ export default function CurseForgeDetail({
   }
 
   const compatible = files.slice(0, 20)
+  const compat = checkCompatibility(target, kind, curseforgeRequirement(mod, kind), ctx.instances)
 
   return (
     <div>
@@ -253,6 +255,12 @@ export default function CurseForgeDetail({
                 ? 'Modpacks install as their own version, with all their files included.'
                 : `Files are filtered to ${target ? `${target.mcVersion}${target.loader !== 'vanilla' ? ` · ${target.loader}` : ''}` : 'this version'}.`}
             </div>
+            {compatible.length === 0 && compat.notice && (
+              <div className="content-note" style={{ marginTop: 8 }}>
+                <AlertTriangle size={12} />
+                <span>{compat.notice}</span>
+              </div>
+            )}
           </div>
 
           <div className="card">
@@ -260,7 +268,7 @@ export default function CurseForgeDetail({
             {compatible.length === 0 ? (
               <div className="empty" style={{ padding: 18 }}>
                 <b>No matching files</b>
-                <span>This project has no build for that version and loader.</span>
+                <span>{compat.notice ?? 'This project has no build for that version and loader.'}</span>
               </div>
             ) : (
               <div className="list">

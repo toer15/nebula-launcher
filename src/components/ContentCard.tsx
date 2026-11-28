@@ -1,4 +1,4 @@
-import { Download, Package } from 'lucide-react'
+import { AlertTriangle, Download, Package } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { ModrinthSearchHit } from '../types'
 
@@ -15,6 +15,8 @@ export default function ContentCard({
   action,
   busy,
   dimmed,
+  incompatible,
+  notice,
 }: {
   hit: ModrinthSearchHit
   onOpen: () => void
@@ -22,9 +24,13 @@ export default function ContentCard({
   busy?: boolean
   /** Greys the card out while keeping it clickable, e.g. when already added. */
   dimmed?: boolean
+  /** Greys the card out because it cannot go into the chosen version. */
+  incompatible?: boolean
+  /** Explains why the item cannot be installed into the chosen version. */
+  notice?: string
 }) {
   return (
-    <div className={`content-card${dimmed ? ' dimmed' : ''}`} onClick={onOpen}>
+    <div className={`content-card${dimmed ? ' dimmed' : ''}${incompatible ? ' incompatible' : ''}`} onClick={onOpen}>
       {hit.icon_url ? (
         <img className="icon" src={hit.icon_url} alt="" loading="lazy" />
       ) : (
@@ -40,6 +46,12 @@ export default function ContentCard({
         <div className="desc" style={{ fontSize: 12, color: 'var(--text-2)', lineHeight: 1.45 }}>
           {hit.description}
         </div>
+        {notice && (
+          <div className="content-note">
+            <AlertTriangle size={12} />
+            <span>{notice}</span>
+          </div>
+        )}
         <div className="foot" style={{ marginTop: 2 }}>
           <span>
             <Download size={12} /> {formatCount(hit.downloads)}

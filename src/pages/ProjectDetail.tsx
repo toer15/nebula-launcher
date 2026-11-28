@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Check, Download, ExternalLink, Loader2, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, Download, ExternalLink, Loader2, Trash2 } from 'lucide-react'
 import type { AppContext } from '../App'
 import type { Instance, ModrinthProject, ModrinthVersion } from '../types'
 import { formatCount } from '../components/ContentCard'
 import Modal from '../components/Modal'
 import { installedPack, useInstalledContent } from '../lib/installed'
 import { timeAgo } from '../lib/modrinth'
+import { checkCompatibility, type LoadableKind } from '../lib/compat'
 
 function sanitize(html: string) {
   return html
@@ -73,6 +74,16 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
     }
     if (!target) {
       ctx.notify('Install a version first', 'error')
+      return
+    }
+    const compatibility = checkCompatibility(
+      target,
+      kind as LoadableKind,
+      { mcVersions: version.game_versions, loaders: kind === 'mod' ? version.loaders : [] },
+      ctx.instances,
+    )
+    if (!compatibility.compatible) {
+      ctx.notify(compatibility.notice ?? 'Not compatible with this version.', 'error')
       return
     }
     setBusy(version.id)
@@ -228,13 +239,28 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
               {versions.slice(0, 12).map((version) => {
                 const added = kind === 'modpack' ? Boolean(pack) : Boolean(entry)
                 const matchesEntry = entry?.versionId === version.id
+                const compat = checkCompatibility(
+                  target,
+                  kind as LoadableKind,
+                  { mcVersions: version.game_versions, loaders: kind === 'mod' ? version.loaders : [] },
+                  ctx.instances,
+                )
                 return (
-                  <div key={version.id} className={`list-row${added ? ' dimmed' : ''}`}>
+                  <div
+                    key={version.id}
+                    className={`list-row${added ? ' dimmed' : ''}${!compat.compatible ? ' incompatible' : ''}`}
+                  >
                     <div className="info">
                       <b>{version.name}</b>
                       <span>
                         {version.game_versions.slice(0, 3).join(', ')} · {version.loaders.join(', ')} · {timeAgo(version.date_published)}
                       </span>
+                      {!compat.compatible && compat.notice && (
+                        <div className="content-note">
+                          <AlertTriangle size={12} />
+                          <span>{compat.notice}</span>
+                        </div>
+                      )}
                     </div>
                     {kind === 'modpack' ? (
                       added ? (
@@ -258,7 +284,12 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
                         </button>
                       </div>
                     ) : (
-                      <button className="btn sm" disabled={busy === version.id} onClick={() => install(version)}>
+                      <button
+                        className="btn sm"
+                        disabled={busy === version.id || !compat.compatible}
+                        title={compat.notice}
+                        onClick={() => install(version)}
+                      >
                         {busy === version.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
                         {added ? 'Switch' : 'Install'}
                       </button>

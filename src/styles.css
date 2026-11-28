@@ -798,6 +798,20 @@ textarea {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.content-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #f0a24b;
+}
+
+.content-note svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
 .content-card .foot {
   display: flex;
   align-items: center;
@@ -821,6 +835,27 @@ textarea {
 .content-card.dimmed {
   opacity: 0.62;
   background: rgba(255, 255, 255, 0.018);
+}
+.content-card.incompatible {
+  background: rgba(255, 255, 255, 0.015);
+  border-color: rgba(240, 162, 75, 0.24);
+}
+.content-card.incompatible .icon {
+  filter: grayscale(0.9);
+  opacity: 0.65;
+}
+.content-card.incompatible .title-row b,
+.content-card.incompatible .desc,
+.content-card.incompatible .foot {
+  opacity: 0.6;
+}
+.list-row.incompatible {
+  background: rgba(255, 255, 255, 0.015);
+  border-color: rgba(240, 162, 75, 0.24);
+}
+.list-row.incompatible .info > b,
+.list-row.incompatible .info > span {
+  opacity: 0.6;
 }
 .content-card.dimmed:hover {
   opacity: 0.85;
