@@ -8,7 +8,6 @@ dev.log
 build-win.log
 site.log
 packaged.log
-site/download/
 .freebuff/
 .env
 .env.*
