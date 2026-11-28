@@ -1,4 +1,4 @@
-import { Check, Download, Loader2, Play, Sparkles, Trash2 } from 'lucide-react'
+import { Check, Download, Loader2, Play, Sparkles } from 'lucide-react'
 import type { MinecraftVersion } from '../types'
 import heroArt from '../assets/hero.jpg'
 
@@ -67,7 +67,6 @@ export default function VersionCard({
   onOpen,
   onInstall,
   onPlay,
-  onUninstall,
   compact = false,
 }: {
   version: MinecraftVersion
@@ -77,7 +76,6 @@ export default function VersionCard({
   onOpen: (version: MinecraftVersion) => void
   onInstall: (version: MinecraftVersion) => void
   onPlay?: (version: MinecraftVersion) => void
-  onUninstall?: (version: MinecraftVersion) => void
   compact?: boolean
 }) {
   const hue = hueFor(version.id)
@@ -147,19 +145,6 @@ export default function VersionCard({
           >
             <Sparkles size={13} /> Details
           </button>
-          {(installed || downloaded) && onUninstall && (
-            <button
-              className="btn ghost icon sm danger"
-              title={`Uninstall Minecraft ${version.id} files`}
-              aria-label={`Uninstall Minecraft ${version.id} files`}
-              onClick={(event) => {
-                event.stopPropagation()
-                onUninstall(version)
-              }}
-            >
-              <Trash2 size={13} />
-            </button>
-          )}
         </div>
       </div>
     </article>

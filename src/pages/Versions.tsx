@@ -18,7 +18,6 @@ import {
 import type { AppContext } from '../App'
 import type { MinecraftVersion } from '../types'
 import VersionCard, { hueFor, isPreRelease, typeLabel } from '../components/VersionCard'
-import VersionUninstallModal from '../components/VersionUninstallModal'
 import Modal from '../components/Modal'
 import heroArt from '../assets/hero.jpg'
 
@@ -76,7 +75,6 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
   const [visible, setVisible] = useState(PAGE)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [downloaded, setDownloaded] = useState<Set<string>>(new Set())
-  const [uninstallId, setUninstallId] = useState<string | null>(null)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -101,15 +99,6 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
   useEffect(() => {
     setVisible(PAGE)
   }, [search, kind, collection, sort, query])
-
-  const refreshDownloaded = async () => {
-    try {
-      const data = await window.nebula.versions.list()
-      setDownloaded(new Set(data.downloaded ?? []))
-    } catch {
-      /* local files will refresh on the next full load */
-    }
-  }
 
   const installedVersions = useMemo(() => {
     const set = new Set<string>()
@@ -429,7 +418,6 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
                 onOpen={openVersion}
                 onInstall={installVersion}
                 onPlay={playVersion}
-                onUninstall={() => setUninstallId(version.id)}
               />
             ))}
           </div>
@@ -476,14 +464,6 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
         </Modal>
       )}
 
-      {uninstallId && (
-        <VersionUninstallModal
-          ctx={ctx}
-          versionId={uninstallId}
-          onClose={() => setUninstallId(null)}
-          onUninstalled={() => void refreshDownloaded()}
-        />
-      )}
     </div>
   )
 }
