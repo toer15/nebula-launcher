@@ -66,6 +66,7 @@ export default function CreateInstanceModal({
   const [copyFrom, setCopyFrom] = useState('')
 
   const copySources = ctx.instances.filter((entry) => entry.installed)
+  const fixedVersion = Boolean(initialVersion)
 
   const groups = useMemo(
     () => versionGroups(versions, versionSearch, versionType),
@@ -149,8 +150,12 @@ export default function CreateInstanceModal({
 
   return (
     <Modal
-      title="Install a version"
-      subtitle="Pick a Minecraft version and an optional mod loader."
+      title={fixedVersion ? `Install Minecraft ${initialVersion}` : 'Install a version'}
+      subtitle={
+        fixedVersion
+          ? 'Choose a name and an optional mod loader — the version is already picked.'
+          : 'Pick a Minecraft version and an optional mod loader.'
+      }
       onClose={onClose}
       width={600}
       footer={
@@ -176,56 +181,66 @@ export default function CreateInstanceModal({
         <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Minecraft 1.21.4" />
       </div>
 
-      <div className="field">
-        <label>Minecraft version</label>
-        <input
-          className="input"
-          placeholder="Filter versions, e.g. 1.20 or 1.7.10"
-          value={versionSearch}
-          onChange={(e) => setVersionSearch(e.target.value)}
-          style={{ marginBottom: 8 }}
-        />
-        <div className="chip-row" style={{ marginBottom: 8 }}>
-          {VERSION_TYPES.map((type) => (
-            <button
-              key={type.key}
-              type="button"
-              className={`chip${versionType === type.key ? ' active' : ''}`}
-              onClick={() => setVersionType(type.key)}
-            >
-              {type.label}
-            </button>
-          ))}
+      {fixedVersion ? (
+        <div className="field">
+          <label>Minecraft version</label>
+          <div className="install-panel" style={{ margin: 0 }}>
+            <strong>{initialVersion}</strong>
+            <span>This version is already selected — no need to pick it again.</span>
+          </div>
         </div>
-        <div className="version-picker-meta">
-          <span>{matchingVersions.toLocaleString()} versions</span>
-          <span>Selected: {mcVersion || '—'}</span>
+      ) : (
+        <div className="field">
+          <label>Minecraft version</label>
+          <input
+            className="input"
+            placeholder="Filter versions, e.g. 1.20 or 1.7.10"
+            value={versionSearch}
+            onChange={(e) => setVersionSearch(e.target.value)}
+            style={{ marginBottom: 8 }}
+          />
+          <div className="chip-row" style={{ marginBottom: 8 }}>
+            {VERSION_TYPES.map((type) => (
+              <button
+                key={type.key}
+                type="button"
+                className={`chip${versionType === type.key ? ' active' : ''}`}
+                onClick={() => setVersionType(type.key)}
+              >
+                {type.label}
+              </button>
+            ))}
+          </div>
+          <div className="version-picker-meta">
+            <span>{matchingVersions.toLocaleString()} versions</span>
+            <span>Selected: {mcVersion || '—'}</span>
+          </div>
+          <div className="version-picker" role="listbox" aria-label="Minecraft versions">
+            {groups.length === 0 ? (
+              <div className="version-picker-empty">No versions match that search.</div>
+            ) : (
+              groups.map((group) => (
+                <div key={group.label} className="version-group">
+                  <div className="version-group-label">{group.label}</div>
+                  {group.items.map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      role="option"
+                      aria-selected={mcVersion === v.id}
+                      className={`version-option${mcVersion === v.id ? ' active' : ''}`}
+                      onClick={() => setMcVersion(v.id)}
+                    >
+                      <span>{v.id}</span>
+                      {mcVersion === v.id && <Check size={13} />}
+                    </button>
+                  ))}
+                </div>
+              ))
+            )}
+          </div>
         </div>
-        <div className="version-picker" role="listbox" aria-label="Minecraft versions">
-          {groups.length === 0 ? (
-            <div className="version-picker-empty">No versions match that search.</div>
-          ) : (
-            groups.map((group) => (
-              <div key={group.label} className="version-group">
-                <div className="version-group-label">{group.label}</div>
-                {group.items.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    role="option"
-                    aria-selected={mcVersion === v.id}
-                    className={`version-option${mcVersion === v.id ? ' active' : ''}`}
-                    onClick={() => setMcVersion(v.id)}
-                  >
-                    <span>{v.id}</span>
-                    {mcVersion === v.id && <Check size={13} />}
-                  </button>
-                ))}
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+      )}
 
       <div className="field">
         <label>Mod loader</label>

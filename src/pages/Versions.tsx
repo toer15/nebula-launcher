@@ -8,6 +8,7 @@ import {
   Layers,
   Loader2,
   Package,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -77,6 +78,9 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
   const [downloaded, setDownloaded] = useState<Set<string>>(new Set())
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [renameId, setRenameId] = useState<string | null>(null)
+  const [renameName, setRenameName] = useState('')
+  const [renaming, setRenaming] = useState(false)
 
   const load = async (force = false) => {
     setLoading(true)
@@ -151,21 +155,35 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
     ctx.navigate({ name: 'version', id: version.id })
   }
 
-  const installVersion = (version: MinecraftVersion) => {
-    const existing = ctx.instances.find((entry) => entry.mcVersion === version.id)
-    if (existing) {
-      setBusyId(version.id)
-      void ctx.install(existing.id).finally(() => setBusyId(null))
-      return
-    }
+  const installVersion = async (version: MinecraftVersion) => {
     setBusyId(version.id)
-    ctx.openCreate(version.id)
-    window.setTimeout(() => setBusyId(null), 700)
+    try {
+      await ctx.downloadVersion(version.id)
+    } finally {
+      setBusyId(null)
+    }
   }
 
   const playVersion = (version: MinecraftVersion) => {
     const instance = instanceFor(version.id)
     if (instance) ctx.navigate({ name: 'instance', id: instance.id })
+  }
+
+  const saveRename = async () => {
+    if (!renameId) return
+    const name = renameName.trim()
+    if (!name) return
+    setRenaming(true)
+    try {
+      await window.nebula.instances.update(renameId, { name })
+      await ctx.refresh()
+      setRenameId(null)
+      ctx.notify('Version renamed', 'success')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Could not rename that version', 'error')
+    } finally {
+      setRenaming(false)
+    }
   }
 
   const deleteInstance = async (id: string) => {
@@ -301,6 +319,18 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
                       }}
                     >
                       Manage
+                    </button>
+                    <button
+                      className="btn ghost icon sm"
+                      title={`Rename ${instance.name}`}
+                      aria-label={`Rename ${instance.name}`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setRenameId(instance.id)
+                        setRenameName(instance.name)
+                      }}
+                    >
+                      <Pencil size={13} />
                     </button>
                     <button
                       className="btn danger icon sm"
@@ -439,6 +469,42 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
         Version data comes from the official Mojang version manifest. {typeLabel('release')} builds are stable;
         snapshots and pre-releases may be unstable.
       </p>
+
+      {renameId && (
+        <Modal
+          title="Rename version"
+          subtitle="This name only appears in the launcher — the game files and version stay the same."
+          onClose={() => {
+            if (!renaming) setRenameId(null)
+          }}
+          width={460}
+          footer={
+            <>
+              <button className="btn ghost" onClick={() => setRenameId(null)} disabled={renaming}>
+                Cancel
+              </button>
+              <button className="btn primary" onClick={() => void saveRename()} disabled={renaming || !renameName.trim()}>
+                {renaming ? <Loader2 size={14} className="spin" /> : <Pencil size={13} />}
+                Save name
+              </button>
+            </>
+          }
+        >
+          <div className="field">
+            <label>Name</label>
+            <input
+              className="input"
+              autoFocus
+              value={renameName}
+              onChange={(event) => setRenameName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void saveRename()
+              }}
+              placeholder="Minecraft 1.21.4"
+            />
+          </div>
+        </Modal>
+      )}
 
       {deleteId && (
         <Modal

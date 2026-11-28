@@ -146,7 +146,7 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
                     </span>
                   </div>
                 ) : (
-                  <button className="btn primary" onClick={() => ctx.openCreate(id)}>
+                  <button className="btn primary" onClick={() => void ctx.downloadVersion(id)}>
                     <Plus size={14} /> Install version
                   </button>
                 )}
