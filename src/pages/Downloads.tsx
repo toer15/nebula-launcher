@@ -12,6 +12,13 @@ const KIND_LABEL: Record<DownloadItem['kind'], string> = {
   update: 'Update',
 }
 
+function sizeLabel(n: number) {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
+}
+
 function timeAgo(at: number) {
   const diff = Date.now() - at
   const minutes = Math.floor(diff / 60000)
@@ -124,13 +131,18 @@ export default function Downloads({ ctx }: { ctx: AppContext }) {
                     <span className="download-kind">{KIND_LABEL[item.kind]}</span>
                     {item.status === 'active' && item.total > 0 && (
                       <span className="muted" style={{ fontSize: 11.5 }}>
-                        {item.current}/{item.total}
+                        {sizeLabel(item.current)} / {sizeLabel(item.total)}
                       </span>
                     )}
                     <span className="muted" style={{ fontSize: 11.5, marginLeft: 'auto' }}>
                       {timeAgo(item.endedAt ?? item.startedAt)}
                     </span>
                   </div>
+                  {item.status === 'active' && (
+                    <div className="hint" style={{ fontSize: 11, marginTop: 2 }}>
+                      Usable in-game once this download finishes.
+                    </div>
+                  )}
                   <div className="download-sub">
                     {item.status === 'failed' && item.error ? (
                       <span style={{ color: '#fda4af' }}>{item.error}</span>

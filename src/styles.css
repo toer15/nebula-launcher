@@ -1253,6 +1253,23 @@ select.select {
 
 /* ---------------------------------------------------------------- progress */
 
+.content-download {
+  margin-top: 7px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.content-download-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+}
+.content-download-label > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent-2);
+}
+
 .progress {
   height: 7px;
   border-radius: 99px;

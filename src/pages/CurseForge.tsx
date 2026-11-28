@@ -3,6 +3,7 @@ import { AlertTriangle, Check, Download, Flame, Loader2, Search, Trash2 } from '
 import type { AppContext } from '../App'
 import type { CurseForgeCategory, CurseForgeKind, CurseForgeMod, Instance } from '../types'
 import { formatCount } from '../components/ContentCard'
+import DownloadProgress from '../components/DownloadProgress'
 import Modal from '../components/Modal'
 import { installedPack, useInstalledContent } from '../lib/installed'
 import { checkCompatibility, curseforgeFilesRequirement, curseforgeRequirement } from '../lib/compat'
@@ -52,6 +53,14 @@ export default function CurseForge({
   const [targetId, setTargetId] = useState(installedInstances[0]?.id ?? '')
   const target = ctx.instances.find((i) => i.id === targetId)
   const { installed, reload } = useInstalledContent(targetId)
+
+  const downloadState = (projectId: number) => {
+    if (busyId !== projectId || !target) return undefined
+    const live = ctx.states[target.id]?.progress
+    if (!live || !/download/i.test(live.stage)) return undefined
+    const percent = live.total > 1 ? Math.min(100, Math.round((live.current / live.total) * 100)) : null
+    return { percent, target: target.name, stage: live.stage }
+  }
 
   useEffect(() => {
     window.nebula.curseforge.versions().then(setVersions).catch(() => setVersions([]))
@@ -266,6 +275,12 @@ export default function CurseForge({
         )}
       </div>
 
+      {kind !== 'modpack' && target && (
+        <p className="hint" style={{ margin: '-4px 0 14px' }}>
+          Adding content downloads it to {target.name} first — it can't be used in-game until that download finishes.
+        </p>
+      )}
+
       <div className="chip-row" style={{ marginBottom: 14 }}>
         {TABS.map((tab) => (
           <button
@@ -347,6 +362,7 @@ export default function CurseForge({
             const pack = kind === 'modpack' ? installedPack(ctx.instances, mod.id, 'curseforge') : null
             const added = kind === 'modpack' ? Boolean(pack) : Boolean(contentEntry)
             const compat = compatibilityFor(mod)
+            const download = downloadState(mod.id)
             return (
               <div
                 key={mod.id}
@@ -377,6 +393,9 @@ export default function CurseForge({
                       <AlertTriangle size={12} />
                       <span>{compat.notice}</span>
                     </div>
+                  )}
+                  {download && (
+                    <DownloadProgress percent={download.percent} target={download.target} stage={download.stage} />
                   )}
                   <div className="foot" style={{ marginTop: 2 }}>
                     <span>
@@ -410,7 +429,7 @@ export default function CurseForge({
                         onClick={() => installPack(mod)}
                       >
                         {busyId === mod.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                        Install pack
+                        {busyId === mod.id ? 'Installing pack…' : 'Install pack'}
                       </button>
                     )
                   ) : contentEntry ? (
@@ -442,7 +461,7 @@ export default function CurseForge({
                       onClick={() => install(mod)}
                     >
                       {busyId === mod.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                      Add
+                      {busyId === mod.id ? (download ? 'Downloading…' : 'Preparing…') : 'Add'}
                     </button>
                   )}
                 </div>

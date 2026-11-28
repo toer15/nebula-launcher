@@ -11,7 +11,7 @@ import type {
   CurseForgeStatus,
   Progress,
 } from '../../shared/types'
-import { downloadFile } from './http'
+import { downloadFile, formatBytes } from './http'
 import { addContent } from './instances'
 import { contentDir } from './mods'
 import { addResourcePack } from './options'
@@ -252,9 +252,32 @@ export async function installCurseForgeContent(
   fs.mkdirSync(dir, { recursive: true })
   const dest = path.join(dir, file.fileName)
 
-  onProgress?.({ stage: `Downloading ${mod.name}`, detail: file.fileName, current: 0, total: 1 })
+  const total = file.fileLength || 0
+  let received = 0
+  let lastReport = 0
+  const report = (force = false) => {
+    const now = Date.now()
+    if (!force && now - lastReport < 150) return
+    lastReport = now
+    const current = total ? Math.min(received, total) : 0
+    onProgress?.({
+      stage: `Downloading ${mod.name}`,
+      detail: total ? `${formatBytes(current)} / ${formatBytes(total)}` : file.fileName,
+      current,
+      total: total || 1,
+    })
+  }
+
+  report(true)
   const url = await fileDownloadUrl(mod.id, file)
-  await downloadFile(url, dest, { skipExisting: false })
+  await downloadFile(url, dest, {
+    skipExisting: false,
+    onBytes: (bytes) => {
+      received += bytes
+      report()
+    },
+  })
+  report(true)
   const size = fs.existsSync(dest) ? fs.statSync(dest).size : file.fileLength
 
   addContent(instanceId, {
@@ -331,8 +354,31 @@ export async function installCurseForgePack(
   onProgress: (progress: Progress) => void,
 ): Promise<CfPackResult> {
   const tmp = path.join(os.tmpdir(), `nebula-cf-${file.id}.zip`)
-  onProgress({ stage: 'Downloading modpack', detail: file.fileName, current: 0, total: 1 })
-  await downloadFile(await fileDownloadUrl(mod.id, file), tmp, { skipExisting: false })
+  const packTotal = file.fileLength || 0
+  let packReceived = 0
+  let packReported = 0
+  const reportPack = (force = false) => {
+    const now = Date.now()
+    if (!force && now - packReported < 150) return
+    packReported = now
+    const current = packTotal ? Math.min(packReceived, packTotal) : 0
+    onProgress({
+      stage: 'Downloading modpack',
+      detail: packTotal ? `${formatBytes(current)} / ${formatBytes(packTotal)}` : file.fileName,
+      current,
+      total: packTotal || 1,
+    })
+  }
+
+  reportPack(true)
+  await downloadFile(await fileDownloadUrl(mod.id, file), tmp, {
+    skipExisting: false,
+    onBytes: (bytes) => {
+      packReceived += bytes
+      reportPack()
+    },
+  })
+  reportPack(true)
 
   const zip = new AdmZip(tmp)
   const manifestEntry = zip.getEntry('manifest.json')

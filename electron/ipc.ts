@@ -68,6 +68,7 @@ import {
   updateDownload,
 } from './lib/downloads'
 import { getVersionDetails } from './lib/versionmeta'
+import { downloadFile, formatBytes } from './lib/http'
 import { backupsDir, createBackup, deleteBackup, listBackups, restoreBackup, type CreateBackupOptions } from './lib/backups'
 import { deleteWorld, exportWorld, importWorld, listWorlds, savesDir } from './lib/worlds'
 import { deleteScreenshot, listScreenshots } from './lib/screenshots'
@@ -421,21 +422,39 @@ export function registerIpc() {
       instanceId,
       imageUrl: project.icon_url ?? undefined,
     })
-    updateDownload(download.id, { stage: 'Downloading', current: 0, total: 1 })
-    event.sender.send('install:progress', {
-      instanceId,
-      stage: `Installing ${project.title}`,
-      detail: file.filename,
-      current: 0,
-      total: 1,
-      at: Date.now(),
-    })
+    const total = file.size || 0
+    let received = 0
+    let lastReport = 0
+    const report = (force = false) => {
+      const now = Date.now()
+      if (!force && now - lastReport < 150) return
+      lastReport = now
+      const bytesTotal = total || 1
+      const current = total ? Math.min(received, total) : 0
+      const detail = total ? `${formatBytes(current)} / ${formatBytes(total)}` : file.filename
+      updateDownload(download.id, { stage: `Downloading ${project.title}`, detail, current, total: bytesTotal })
+      event.sender.send('install:progress', {
+        instanceId,
+        stage: `Downloading ${project.title}`,
+        detail,
+        current,
+        total: bytesTotal,
+        at: Date.now(),
+      })
+    }
+
+    report(true)
 
     try {
-      const res = await fetch(file.url, { headers: { 'User-Agent': UA } })
-      if (!res.ok) throw new Error(`Download failed (${res.status}).`)
-      const buffer = Buffer.from(await res.arrayBuffer())
-      fs.writeFileSync(dest, buffer)
+      await downloadFile(file.url, dest, {
+        skipExisting: false,
+        onBytes: (bytes) => {
+          received += bytes
+          report()
+        },
+      })
+      report(true)
+      const size = fs.existsSync(dest) ? fs.statSync(dest).size : file.size
 
       const entry: InstalledContent = {
         file: file.filename,
@@ -445,7 +464,7 @@ export function registerIpc() {
         kind,
         enabled: true,
         installedAt: Date.now(),
-        size: buffer.length,
+        size,
         title: project.title,
         versionName: version.version_number || version.name,
         author: undefined,
@@ -664,7 +683,10 @@ export function registerIpc() {
         instanceId,
         mod,
         file,
-        (progress) => progressToDownload(download.id, progress),
+        (progress) => {
+          progressToDownload(download.id, progress)
+          event.sender.send('install:progress', { instanceId, ...progress, at: Date.now() })
+        },
         targetWorld,
       )
       finishDownload(download.id, 'done')

@@ -1,6 +1,7 @@
 import { AlertTriangle, Download, Package } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { ModrinthSearchHit } from '../types'
+import DownloadProgress from './DownloadProgress'
 
 export function formatCount(n: number) {
   if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`
@@ -17,11 +18,14 @@ export default function ContentCard({
   dimmed,
   incompatible,
   notice,
+  download,
 }: {
   hit: ModrinthSearchHit
   onOpen: () => void
   action?: ReactNode
   busy?: boolean
+  /** Live download state while this item is being installed. */
+  download?: { percent: number | null; target?: string; stage?: string }
   /** Greys the card out while keeping it clickable, e.g. when already added. */
   dimmed?: boolean
   /** Greys the card out because it cannot go into the chosen version. */
@@ -51,6 +55,9 @@ export default function ContentCard({
             <AlertTriangle size={12} />
             <span>{notice}</span>
           </div>
+        )}
+        {download && (
+          <DownloadProgress percent={download.percent} target={download.target} stage={download.stage} />
         )}
         <div className="foot" style={{ marginTop: 2 }}>
           <span>

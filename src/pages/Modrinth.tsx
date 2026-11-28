@@ -45,6 +45,14 @@ export default function Modrinth({
   const [targetId, setTargetId] = useState(targetInstanceId ?? installedInstances[0]?.id ?? '')
   const target = ctx.instances.find((i) => i.id === targetId)
 
+  const downloadState = (projectId: string) => {
+    if (busyId !== projectId || !target) return undefined
+    const live = ctx.states[target.id]?.progress
+    if (!live || !/download/i.test(live.stage)) return undefined
+    const percent = live.total > 1 ? Math.min(100, Math.round((live.current / live.total) * 100)) : null
+    return { percent, target: target.name, stage: live.stage }
+  }
+
   useEffect(() => {
     if (targetInstanceId) setTargetId(targetInstanceId)
   }, [targetInstanceId])
@@ -212,6 +220,12 @@ export default function Modrinth({
         )}
       </div>
 
+      {kind !== 'modpack' && target && (
+        <p className="hint" style={{ margin: '-4px 0 14px' }}>
+          Adding content downloads it to {target.name} first — it can't be used in-game until that download finishes.
+        </p>
+      )}
+
       <div className="chip-row" style={{ marginBottom: 14 }}>
         {TABS.map((tab) => (
           <button
@@ -277,11 +291,13 @@ export default function Modrinth({
             const pack = kind === 'modpack' ? installedPack(ctx.instances, hit.project_id) : null
             const added = kind === 'modpack' ? Boolean(pack) : Boolean(installed[hit.project_id])
             const compat = checkCompatibility(target, kind, modrinthRequirement(hit, kind), ctx.instances)
+            const download = downloadState(hit.project_id)
             return (
               <ContentCard
                 key={hit.project_id}
                 hit={hit}
                 busy={busyId === hit.project_id}
+                download={download}
                 dimmed={added}
                 incompatible={!compat.compatible}
                 notice={added ? undefined : compat.notice}
@@ -309,7 +325,7 @@ export default function Modrinth({
                         title="Install as its own version"
                       >
                         {busyId === hit.project_id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                        Install pack
+                        {busyId === hit.project_id ? 'Installing pack…' : 'Install pack'}
                       </button>
                     )
                   ) : added ? (
@@ -341,7 +357,7 @@ export default function Modrinth({
                       }
                     >
                       {busyId === hit.project_id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                      Add
+                      {busyId === hit.project_id ? (download ? 'Downloading…' : 'Preparing…') : 'Add'}
                     </button>
                   )
                 }

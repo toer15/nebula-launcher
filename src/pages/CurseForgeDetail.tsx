@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, Check, Download, ExternalLink, Flame, Loader2
 import type { AppContext } from '../App'
 import type { CurseForgeFile, CurseForgeKind, CurseForgeMod, Instance } from '../types'
 import { formatCount } from '../components/ContentCard'
+import DownloadProgress from '../components/DownloadProgress'
 import Modal from '../components/Modal'
 import { installedPack, useInstalledContent } from '../lib/installed'
 import { checkCompatibility, curseforgeFilesRequirement } from '../lib/compat'
@@ -40,6 +41,14 @@ export default function CurseForgeDetail({
   const { installed, reload } = useInstalledContent(targetId)
   const entry = installed[String(id)]
   const pack = kind === 'modpack' ? installedPack(ctx.instances, id, 'curseforge') : null
+
+  const downloadState = (fileId: number) => {
+    if (busy !== fileId || !target) return undefined
+    const live = ctx.states[target.id]?.progress
+    if (!live || !/download/i.test(live.stage)) return undefined
+    const percent = live.total > 1 ? Math.min(100, Math.round((live.current / live.total) * 100)) : null
+    return { percent, target: target.name, stage: live.stage }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -273,7 +282,7 @@ export default function CurseForgeDetail({
             <div className="hint" style={{ marginTop: 10 }}>
               {kind === 'modpack'
                 ? 'Modpacks install as their own version, with all their files included.'
-                : `Files are filtered to ${target ? `${target.mcVersion}${target.loader !== 'vanilla' ? ` · ${target.loader}` : ''}` : 'this version'}.`}
+                : `Files are filtered to ${target ? `${target.mcVersion}${target.loader !== 'vanilla' ? ` · ${target.loader}` : ''}` : 'this version'} and are usable in-game once the download finishes.`}
             </div>
             {compatible.length === 0 && compat.notice && (
               <div className="content-note" style={{ marginTop: 8 }}>
@@ -294,6 +303,7 @@ export default function CurseForgeDetail({
               <div className="list">
                 {compatible.map((file) => {
                   const fileAdded = kind === 'modpack' ? Boolean(pack) : entry ? String(entry.fileId) === String(file.id) : false
+                  const download = downloadState(file.id)
                   return (
                     <div key={file.id} className={`list-row${fileAdded ? ' dimmed' : ''}`}>
                       <div className="info">
@@ -302,6 +312,9 @@ export default function CurseForgeDetail({
                           {file.gameVersions.filter((g) => /^\d/.test(g)).slice(0, 3).join(', ')} · {file.releaseType} ·{' '}
                           {(file.fileLength / 1024 / 1024).toFixed(1)} MB
                         </span>
+                        {download && (
+                          <DownloadProgress percent={download.percent} target={download.target} stage={download.stage} />
+                        )}
                       </div>
                       {kind === 'modpack' ? (
                         pack ? (
@@ -332,7 +345,7 @@ export default function CurseForgeDetail({
                       ) : (
                         <button className="btn sm" disabled={busy === file.id || !target} onClick={() => installFile(file)}>
                           {busy === file.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                          Install
+                          {busy === file.id ? (download ? 'Downloading…' : 'Preparing…') : 'Install'}
                         </button>
                       )}
                     </div>

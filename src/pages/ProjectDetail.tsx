@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, Check, Download, ExternalLink, Loader2, Trash
 import type { AppContext } from '../App'
 import type { Instance, ModrinthProject, ModrinthVersion } from '../types'
 import { formatCount } from '../components/ContentCard'
+import DownloadProgress from '../components/DownloadProgress'
 import Modal from '../components/Modal'
 import { installedPack, useInstalledContent } from '../lib/installed'
 import { timeAgo } from '../lib/modrinth'
@@ -28,6 +29,14 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
   const target = ctx.instances.find((i) => i.id === targetId)
   const { installed, reload } = useInstalledContent(targetId)
   const entry = installed[id]
+
+  const downloadState = (versionId: string) => {
+    if (busy !== versionId || !target) return undefined
+    const live = ctx.states[target.id]?.progress
+    if (!live || !/download/i.test(live.stage)) return undefined
+    const percent = live.total > 1 ? Math.min(100, Math.round((live.current / live.total) * 100)) : null
+    return { percent, target: target.name, stage: live.stage }
+  }
   const pack = kind === 'modpack' ? installedPack(ctx.instances, id, 'modrinth') : null
 
   useEffect(() => {
@@ -219,7 +228,7 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
             <div className="hint" style={{ marginTop: 10 }}>
               {kind === 'modpack'
                 ? 'Modpacks install as their own version, with all their mods included.'
-                : `Files are added to ${target?.name ?? 'this version'} only.`}
+                : `Files download to ${target?.name ?? 'this version'} only — they can be used in-game after the download finishes.`}
             </div>
           </div>
 
@@ -239,6 +248,7 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
               {versions.slice(0, 12).map((version) => {
                 const added = kind === 'modpack' ? Boolean(pack) : Boolean(entry)
                 const matchesEntry = entry?.versionId === version.id
+                const download = downloadState(version.id)
                 const compat = checkCompatibility(
                   target,
                   kind as LoadableKind,
@@ -261,6 +271,9 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
                           <span>{compat.notice}</span>
                         </div>
                       )}
+                      {download && (
+                        <DownloadProgress percent={download.percent} target={download.target} stage={download.stage} />
+                      )}
                     </div>
                     {kind === 'modpack' ? (
                       added ? (
@@ -270,7 +283,7 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
                       ) : (
                         <button className="btn sm" disabled={busy === version.id} onClick={() => install(version)}>
                           {busy === version.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                          Install pack
+                          {busy === version.id ? 'Installing pack…' : 'Install pack'}
                         </button>
                       )
                     ) : matchesEntry ? (
@@ -291,7 +304,7 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
                         onClick={() => install(version)}
                       >
                         {busy === version.id ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                        {added ? 'Switch' : 'Install'}
+                        {busy === version.id ? (download ? 'Downloading…' : 'Preparing…') : added ? 'Switch' : 'Install'}
                       </button>
                     )}
                   </div>

@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import AdmZip from 'adm-zip'
 import type { ContentKind, Progress } from '../../shared/types'
-import { downloadFile, runPool } from './http'
+import { downloadFile, formatBytes, runPool } from './http'
 import { gameDir } from './paths'
 import { addContent } from './instances'
 import { getProjects, getVersion } from './modrinth'
@@ -49,8 +49,31 @@ export async function installMrpack(
   if (!file) throw new Error('This modpack version has no downloadable file.')
 
   const tmp = path.join(os.tmpdir(), `nebula-${versionId}.mrpack`)
-  onProgress({ stage: 'Downloading modpack', detail: file.filename, current: 0, total: 1 })
-  await downloadFile(file.url, tmp, { skipExisting: false })
+  const packTotal = file.size || 0
+  let packReceived = 0
+  let packReported = 0
+  const reportPack = (force = false) => {
+    const now = Date.now()
+    if (!force && now - packReported < 150) return
+    packReported = now
+    const current = packTotal ? Math.min(packReceived, packTotal) : 0
+    onProgress({
+      stage: 'Downloading modpack',
+      detail: packTotal ? `${formatBytes(current)} / ${formatBytes(packTotal)}` : file.filename,
+      current,
+      total: packTotal || 1,
+    })
+  }
+
+  reportPack(true)
+  await downloadFile(file.url, tmp, {
+    skipExisting: false,
+    onBytes: (bytes) => {
+      packReceived += bytes
+      reportPack()
+    },
+  })
+  reportPack(true)
 
   onProgress({ stage: 'Reading modpack', detail: 'modrinth.index.json', current: 0, total: 1 })
   const zip = new AdmZip(tmp)
