@@ -3,7 +3,7 @@ import type { Instance } from '../types'
 export async function installProjectToInstance(
   instance: Instance,
   projectId: string,
-  opts: { gameVersion?: string; loader?: string } = {},
+  opts: { gameVersion?: string; loader?: string; world?: string } = {},
 ): Promise<{ file: string; title: string }> {
   const gameVersion = opts.gameVersion ?? instance.mcVersion
   const loader = opts.loader ?? (instance.loader === 'vanilla' ? undefined : instance.loader)
@@ -18,7 +18,7 @@ export async function installProjectToInstance(
     throw new Error(`No compatible build for ${gameVersion}${loader ? ` · ${loader}` : ''}.`)
   }
 
-  const entry = await window.nebula.content.install(instance.id, projectId, version.id)
+  const entry = await window.nebula.content.install(instance.id, projectId, version.id, opts.world)
   return { file: entry.file, title: entry.title }
 }
 

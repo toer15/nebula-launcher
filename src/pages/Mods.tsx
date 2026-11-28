@@ -59,7 +59,7 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
     const id = keyOf(row.instance.id, row.entry.file)
     setBusy(id)
     try {
-      await window.nebula.content.toggle(row.instance.id, row.entry.file)
+      await window.nebula.content.toggle(row.instance.id, row.entry.file, row.entry.world)
       await load()
     } catch (err: any) {
       ctx.notify(err?.message ?? 'Could not toggle that file', 'error')
@@ -72,7 +72,7 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
     const id = keyOf(row.instance.id, row.entry.file)
     setBusy(id)
     try {
-      await window.nebula.content.remove(row.instance.id, row.entry.file)
+      await window.nebula.content.remove(row.instance.id, row.entry.file, row.entry.world)
       ctx.notify(`Removed ${row.entry.title}`, 'success')
       await load()
     } catch (err: any) {

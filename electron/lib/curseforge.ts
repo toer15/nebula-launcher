@@ -14,6 +14,7 @@ import type {
 import { downloadFile } from './http'
 import { addContent } from './instances'
 import { contentDir } from './mods'
+import { addResourcePack } from './options'
 import { gameDir } from './paths'
 import { getSettings } from './store'
 
@@ -244,9 +245,10 @@ export async function installCurseForgeContent(
   mod: CurseForgeMod,
   file: CurseForgeFile,
   onProgress?: (progress: Progress) => void,
+  world?: string,
 ): Promise<{ file: string; title: string; versionName: string; kind: ContentKind; size: number }> {
   const kind = kindForClass(mod.classId)
-  const dir = contentDir(instanceId, kind)
+  const dir = contentDir(instanceId, kind, world)
   fs.mkdirSync(dir, { recursive: true })
   const dest = path.join(dir, file.fileName)
 
@@ -269,7 +271,10 @@ export async function installCurseForgeContent(
     installedAt: Date.now(),
     size,
     provider: 'curseforge',
+    ...(kind === 'datapack' && world ? { world } : {}),
   })
+
+  if (kind === 'resourcepack') addResourcePack(instanceId, file.fileName)
 
   onProgress?.({ stage: 'Installed', detail: mod.name, current: 1, total: 1 })
   return { file: file.fileName, title: mod.name, versionName: file.displayName, kind, size }

@@ -162,8 +162,8 @@ export type NebulaApi = {
   content: {
     list: (instanceId: string) => Promise<InstalledContent[]>
     install: (instanceId: string, projectId: string, versionId: string, world?: string) => Promise<InstalledContent>
-    toggle: (instanceId: string, file: string) => Promise<boolean>
-    remove: (instanceId: string, file: string) => Promise<boolean>
+    toggle: (instanceId: string, file: string, world?: string) => Promise<boolean>
+    remove: (instanceId: string, file: string, world?: string) => Promise<boolean>
     update: (instanceId: string, file: string) => Promise<InstalledContent>
     checkUpdates: (instanceId: string) => Promise<{ file: string; latest: string; current: string }[]>
     openFolder: (instanceId: string, kind: string) => Promise<boolean>

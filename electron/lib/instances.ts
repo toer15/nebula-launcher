@@ -142,14 +142,17 @@ export function writeMeta(id: string, meta: InstanceMeta) {
 
 export function addContent(id: string, entry: InstalledContent) {
   const meta = readMeta(id)
-  meta.content = meta.content.filter((c) => c.file !== entry.file)
+  // A data pack with the same file name can live in more than one world.
+  meta.content = meta.content.filter(
+    (c) => !(c.file === entry.file && c.kind === entry.kind && c.world === entry.world),
+  )
   meta.content.push(entry)
   writeMeta(id, meta)
 }
 
-export function removeContentEntry(id: string, file: string) {
+export function removeContentEntry(id: string, file: string, world?: string) {
   const meta = readMeta(id)
-  meta.content = meta.content.filter((c) => c.file !== file)
+  meta.content = meta.content.filter((c) => !(c.file === file && (world === undefined || c.world === world)))
   writeMeta(id, meta)
 }
 

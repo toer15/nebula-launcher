@@ -40,6 +40,7 @@ export type Route =
       name: 'modrinth'
       kind: 'mod' | 'modpack' | 'resourcepack' | 'shader' | 'datapack'
       targetInstanceId?: string
+      targetWorld?: string
     }
   | { name: 'curseforge'; kind: CurseForgeKind }
   | { name: 'curseforgeProject'; id: number; kind: CurseForgeKind }
@@ -457,7 +458,13 @@ export default function App() {
             {route.name === 'luanti' && <Luanti ctx={ctx} query={query} />}
             {route.name === 'versions' && <Versions ctx={ctx} query={query} />}
             {route.name === 'modrinth' && (
-              <Modrinth ctx={ctx} kind={route.kind} query={query} targetInstanceId={route.targetInstanceId} />
+              <Modrinth
+                ctx={ctx}
+                kind={route.kind}
+                query={query}
+                targetInstanceId={route.targetInstanceId}
+                targetWorld={route.targetWorld}
+              />
             )}
             {route.name === 'curseforge' && <CurseForge ctx={ctx} kind={route.kind} query={query} />}
             {route.name === 'curseforgeProject' && <CurseForgeDetail ctx={ctx} id={route.id} kind={route.kind} />}

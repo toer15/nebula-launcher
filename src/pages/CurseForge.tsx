@@ -155,7 +155,7 @@ export default function CurseForge({
     if (!target || !entry) return
     setBusyId(mod.id)
     try {
-      await window.nebula.content.remove(target.id, entry.file)
+      await window.nebula.content.remove(target.id, entry.file, entry.world)
       await reload()
       ctx.refresh()
       ctx.notify(`Removed ${mod.name} from ${target.name}`, 'success')

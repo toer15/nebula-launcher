@@ -2,10 +2,13 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import type { LoaderOption } from '../../shared/types'
+import type { Instance, LoaderOption, Progress } from '../../shared/types'
 import { downloadFile, fetchJson, fetchText } from './http'
 import { getManifest } from './mojang'
+import { clientJarPath, installVersion, isVersionInstalled } from './install'
+import { updateInstance } from './instances'
 import { metaDir, versionsDir } from './paths'
+import { getSettings } from './store'
 import { resolveJava } from './java'
 
 const execFileAsync = promisify(execFile)
@@ -172,6 +175,101 @@ export async function defaultLoaderVersion(loader: string, mcVersion: string): P
   if (options.length === 0) return undefined
   const stable = options.find((o) => o.stable)
   return stable?.version ?? options[0].version
+}
+
+export const MOD_LOADERS = ['fabric', 'neoforge', 'forge', 'quilt'] as const
+
+export const LOADER_NAMES: Record<string, string> = {
+  fabric: 'Fabric',
+  neoforge: 'NeoForge',
+  forge: 'Forge',
+  quilt: 'Quilt',
+}
+
+/**
+ * Mods only load when Minecraft runs through a mod loader. A vanilla version
+ * gets one installed automatically the first time a mod is added, and a mod
+ * built for a different loader is rejected instead of silently doing nothing.
+ */
+export async function ensureModLoader(
+  instance: Instance,
+  hints: string[],
+  onProgress: (progress: Progress) => void,
+): Promise<Instance> {
+  const supported = Array.from(
+    new Set(
+      hints
+        .map((hint) => hint.trim().toLowerCase())
+        .filter((hint) => (MOD_LOADERS as readonly string[]).includes(hint)),
+    ),
+  )
+
+  if (instance.loader !== 'vanilla') {
+    // Quilt can load Fabric mods, so those are compatible too.
+    const accepted = instance.loader === 'quilt' ? ['quilt', 'fabric'] : [instance.loader]
+    if (supported.length > 0 && !supported.some((loader) => accepted.includes(loader))) {
+      const names = supported.map((loader) => LOADER_NAMES[loader] ?? loader).join(' / ')
+      throw new Error(
+        `This mod is built for ${names}, but this version runs ${LOADER_NAMES[instance.loader] ?? instance.loader}. Install it into a ${names} version instead.`,
+      )
+    }
+    return instance
+  }
+
+  const order = (['fabric', 'neoforge', 'forge', 'quilt'] as const).filter(
+    (loader) => supported.length === 0 || supported.includes(loader),
+  )
+
+  let loader: (typeof MOD_LOADERS)[number] | null = null
+  let loaderVersion: string | undefined
+  for (const candidate of order) {
+    const version = await defaultLoaderVersion(candidate, instance.mcVersion).catch(() => undefined)
+    if (version) {
+      loader = candidate
+      loaderVersion = version
+      break
+    }
+  }
+
+  if (!loader || !loaderVersion) {
+    throw new Error(
+      `No mod loader exists for Minecraft ${instance.mcVersion}, so mods cannot load on it. Use a newer Minecraft version for mods.`,
+    )
+  }
+
+  const settings = getSettings()
+  const label = LOADER_NAMES[loader]
+
+  onProgress({
+    stage: 'Preparing mod loader',
+    detail: `${label} ${loaderVersion} for ${instance.mcVersion}`,
+    current: 0,
+    total: 1,
+  })
+  if (!(await isVersionInstalled(instance.mcVersion))) {
+    await installVersion(instance.mcVersion, { onProgress, concurrency: settings.downloadConcurrency })
+  }
+
+  onProgress({ stage: 'Installing mod loader', detail: `${label} ${loaderVersion}`, current: 0, total: 1 })
+  const versionId = await installLoader(loader, instance.mcVersion, loaderVersion, (detail) =>
+    onProgress({ stage: 'Installing mod loader', detail, current: 0, total: 1 }),
+  )
+  if (!(await isVersionInstalled(versionId))) {
+    await installVersion(versionId, {
+      onProgress,
+      concurrency: settings.downloadConcurrency,
+      clientJarSource: clientJarPath(instance.mcVersion),
+    })
+  }
+
+  const updated = updateInstance(instance.id, {
+    loader: loader as Instance['loader'],
+    loaderVersion,
+    versionId,
+    installed: true,
+  })
+  onProgress({ stage: 'Mod loader ready', detail: `${label} ${loaderVersion}`, current: 1, total: 1 })
+  return updated ?? { ...instance, loader: loader as Instance['loader'], loaderVersion, versionId, installed: true }
 }
 
 export async function loaderSupports(loader: string, mcVersion: string): Promise<boolean> {

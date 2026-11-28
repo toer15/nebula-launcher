@@ -195,7 +195,11 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
   }
   const loadWorlds = async () => {
     try {
-      setWorlds(await window.nebula.worlds.list(id))
+      const list = await window.nebula.worlds.list(id)
+      setWorlds(list)
+      setDatapackWorld((current) =>
+        current && list.some((world) => world.folder === current) ? current : list[0]?.folder ?? '',
+      )
     } catch {
       setWorlds([])
     }
@@ -349,11 +353,12 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
   }
 
   const addContent = (kind: InstallableKind) => {
-    if (kind === 'datapack') {
-      ctx.navigate({ name: 'modrinth', kind: 'datapack', targetInstanceId: id })
-      return
-    }
-    ctx.navigate({ name: 'modrinth', kind, targetInstanceId: id })
+    ctx.navigate({
+      name: 'modrinth',
+      kind,
+      targetInstanceId: id,
+      targetWorld: kind === 'datapack' ? datapackWorld || undefined : undefined,
+    })
   }
 
   const copyEverything = () =>
@@ -393,7 +398,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
       body: `This deletes ${item.file} from the version’s ${item.kind === 'mod' ? 'mods' : item.kind === 'shader' ? 'shaderpacks' : item.kind === 'resourcepack' ? 'resourcepacks' : 'data pack'} folder. It can be installed again at any time.`,
       label: 'Remove',
       action: async () => {
-        await window.nebula.content.remove(id, item.file)
+        await window.nebula.content.remove(id, item.file, item.world)
         await loadContent()
         await loadStats()
         ctx.notify(`${item.title} removed`, 'success')
@@ -469,7 +474,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           <div className="panel-actions">
             {kind === 'datapack' && (
               <select className="select" value={datapackWorld} onChange={(event) => setDatapackWorld(event.target.value)}>
-                <option value="">Version data packs</option>
+                <option value="">Most recent world</option>
                 {worlds.map((world) => (
                   <option key={world.folder} value={world.folder}>
                     World · {world.name}
@@ -594,6 +599,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                   <span>
                     {item.versionName} · {item.file}
                     {item.world ? ` · world ${item.world}` : ''}
+                    {item.world ? ` · world ${item.world}` : ''}
                   </span>
                 </div>
                 <span className={`badge${item.enabled ? ' installed' : ''}`}>{item.enabled ? 'Enabled' : 'Disabled'}</span>
@@ -602,7 +608,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
                   title={item.enabled ? 'Disable' : 'Enable'}
                   onClick={() =>
                     act(`toggle-${item.file}`, async () => {
-                      await window.nebula.content.toggle(id, item.file)
+                      await window.nebula.content.toggle(id, item.file, item.world)
                       await loadContent()
                     })
                   }

@@ -20,11 +20,13 @@ export default function Modrinth({
   kind,
   query,
   targetInstanceId,
+  targetWorld,
 }: {
   ctx: AppContext
   kind: 'mod' | 'modpack' | 'resourcepack' | 'shader' | 'datapack'
   query: string
   targetInstanceId?: string
+  targetWorld?: string
 }) {
   const [hits, setHits] = useState<ModrinthSearchHit[]>([])
   const [total, setTotal] = useState(0)
@@ -138,6 +140,7 @@ export default function Modrinth({
       await installProjectToInstance(target, hit.project_id, {
         gameVersion: gameVersion || undefined,
         loader: loader || undefined,
+        world: kind === 'datapack' ? targetWorld : undefined,
       })
       await loadInstalled()
       ctx.notify(`Installed ${hit.title} into ${target.name}`, 'success')
@@ -154,7 +157,7 @@ export default function Modrinth({
     if (!target || !entry) return
     setBusyId(hit.project_id)
     try {
-      await window.nebula.content.remove(target.id, entry.file)
+      await window.nebula.content.remove(target.id, entry.file, entry.world)
       await loadInstalled()
       ctx.refresh()
       ctx.notify(`Removed ${hit.title} from ${target.name}`, 'success')

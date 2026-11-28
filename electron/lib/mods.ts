@@ -44,8 +44,10 @@ export function listContentByKind(instanceId: string, kind: ContentKind, world?:
   return listContent(instanceId).filter((entry) => entry.kind === kind && (!world || entry.world === world))
 }
 
-export function toggleContent(instanceId: string, file: string): boolean {
-  const entry = readMeta(instanceId).content.find((c) => c.file === file)
+export function toggleContent(instanceId: string, file: string, world?: string): boolean {
+  const entry = readMeta(instanceId).content.find(
+    (c) => c.file === file && (world === undefined || c.world === world),
+  )
   if (!entry) return false
 
   const dir = entryDir(instanceId, entry)
@@ -63,15 +65,17 @@ export function toggleContent(instanceId: string, file: string): boolean {
   return false
 }
 
-export function removeContent(instanceId: string, file: string): boolean {
-  const entry = readMeta(instanceId).content.find((c) => c.file === file)
+export function removeContent(instanceId: string, file: string, world?: string): boolean {
+  const entry = readMeta(instanceId).content.find(
+    (c) => c.file === file && (world === undefined || c.world === world),
+  )
   if (!entry) return false
 
   const dir = entryDir(instanceId, entry)
   for (const candidate of [path.join(dir, file), path.join(dir, `${file}.disabled`)]) {
     fs.rmSync(candidate, { force: true })
   }
-  removeContentEntry(instanceId, file)
+  removeContentEntry(instanceId, file, entry.world)
   return true
 }
 
@@ -109,7 +113,7 @@ export function copyContent(fromId: string, toId: string): number {
     fs.mkdirSync(destDir, { recursive: true })
     fs.copyFileSync(from, dest)
 
-    if (!target.content.some((item) => item.file === entry.file && item.kind === entry.kind)) {
+    if (!target.content.some((item) => item.file === entry.file && item.kind === entry.kind && item.world === entry.world)) {
       target.content.push({ ...entry, installedAt: Date.now() })
     }
     if (isEnabled && entry.kind === 'resourcepack' && !entry.world) addResourcePack(toId, entry.file)

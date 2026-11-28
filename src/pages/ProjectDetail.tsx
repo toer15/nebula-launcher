@@ -92,7 +92,7 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
     if (!target || !entry) return
     setBusy(entry.versionId || 'remove')
     try {
-      await window.nebula.content.remove(target.id, entry.file)
+      await window.nebula.content.remove(target.id, entry.file, entry.world)
       await reload()
       ctx.refresh()
       ctx.notify(`Removed ${project?.title} from ${target.name}`, 'success')

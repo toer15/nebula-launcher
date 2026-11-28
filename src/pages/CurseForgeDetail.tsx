@@ -102,7 +102,7 @@ export default function CurseForgeDetail({
     if (!target || !entry) return
     setBusy(file.id)
     try {
-      await window.nebula.content.remove(target.id, entry.file)
+      await window.nebula.content.remove(target.id, entry.file, entry.world)
       await reload()
       ctx.refresh()
       ctx.notify(`Removed ${mod?.name ?? 'project'} from ${target.name}`, 'success')

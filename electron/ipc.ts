@@ -25,7 +25,7 @@ import {
 import { getManifest } from './lib/mojang'
 import { installVersion, clientJarPath } from './lib/install'
 import { uninstallVersion } from './lib/uninstall'
-import { defaultLoaderVersion, installLoader, listLoaderVersions } from './lib/loaders'
+import { defaultLoaderVersion, ensureModLoader, installLoader, listLoaderVersions } from './lib/loaders'
 import { launch } from './lib/launch'
 import { listJava, downloadJava } from './lib/java'
 import {
@@ -53,6 +53,7 @@ import {
   getModFiles,
   installCurseForgeContent,
   installCurseForgePack,
+  kindForClass,
   searchMods,
   type CfKind,
 } from './lib/curseforge'
@@ -368,8 +369,30 @@ export function registerIpc() {
 
   ipcMain.handle('content:list', (_e, instanceId: string) => listContent(instanceId))
 
+  const resolveDatapackWorld = (instanceId: string, requested?: string): string => {
+    const worlds = listWorlds(instanceId)
+    if (requested) {
+      if (!worlds.some((item) => item.folder === requested)) {
+        throw new Error('That world no longer exists. Pick another world for this data pack.')
+      }
+      return requested
+    }
+    if (worlds.length === 0) {
+      throw new Error('Create a world in this version first — Minecraft only loads data packs inside a world.')
+    }
+    return worlds[0].folder
+  }
+
+  const enableBundledResourcePacks = (instanceId: string) => {
+    const dir = path.join(gameDir(instanceId), 'resourcepacks')
+    if (!fs.existsSync(dir)) return
+    for (const file of fs.readdirSync(dir)) {
+      if (/\.zip$/i.test(file)) addResourcePack(instanceId, file)
+    }
+  }
+
   ipcMain.handle('content:install', async (event, instanceId: string, projectId: string, versionId: string, world?: string) => {
-    const instance = getInstance(instanceId)
+    let instance = getInstance(instanceId)
     if (!instance) throw new Error('Instance not found.')
 
     const [project, version] = await Promise.all([getProject(projectId), getVersion(versionId)])
@@ -377,7 +400,17 @@ export function registerIpc() {
     if (!file) throw new Error('That version has no downloadable file.')
 
     const kind = projectTypeToKind(project.project_type)
-    const dir = contentDir(instanceId, kind, world)
+    const send = (progress: Progress) => {
+      event.sender.send('install:progress', { instanceId, ...progress, at: Date.now() })
+    }
+
+    if (kind === 'mod') {
+      const projectLoaders = (project as { loaders?: string[] }).loaders ?? []
+      instance = await ensureModLoader(instance, [...projectLoaders, ...(version.loaders ?? [])], send)
+    }
+
+    const targetWorld = kind === 'datapack' ? resolveDatapackWorld(instanceId, world) : undefined
+    const dir = contentDir(instanceId, kind, targetWorld)
     fs.mkdirSync(dir, { recursive: true })
     const dest = path.join(dir, file.filename)
 
@@ -417,7 +450,7 @@ export function registerIpc() {
         versionName: version.version_number || version.name,
         author: undefined,
         provider: 'modrinth',
-        world: kind === 'datapack' ? world : undefined,
+        world: targetWorld,
       }
       recordContent(instanceId, entry)
       if (kind === 'resourcepack') addResourcePack(instanceId, file.filename)
@@ -429,8 +462,12 @@ export function registerIpc() {
     }
   })
 
-  ipcMain.handle('content:toggle', (_e, instanceId: string, file: string) => toggleContent(instanceId, file))
-  ipcMain.handle('content:remove', (_e, instanceId: string, file: string) => removeContent(instanceId, file))
+  ipcMain.handle('content:toggle', (_e, instanceId: string, file: string, world?: string) =>
+    toggleContent(instanceId, file, world),
+  )
+  ipcMain.handle('content:remove', (_e, instanceId: string, file: string, world?: string) =>
+    removeContent(instanceId, file, world),
+  )
 
   ipcMain.handle('content:update', async (_e, instanceId: string, file: string) => {
     const instance = getInstance(instanceId)
@@ -464,7 +501,7 @@ export function registerIpc() {
         versionId = String(next.id)
         fileId = String(next.id)
         const url = await fileDownloadUrl(Number(entry.projectId), next)
-        const dir = contentDir(instanceId, entry.kind)
+        const dir = contentDir(instanceId, entry.kind, entry.world)
         fs.mkdirSync(dir, { recursive: true })
         await fetch(url, { headers: { 'User-Agent': UA } })
           .then(async (res) => {
@@ -484,7 +521,7 @@ export function registerIpc() {
         fileName = primary.filename
         versionName = next.version_number || next.name
         versionId = next.id
-        const dir = contentDir(instanceId, entry.kind)
+        const dir = contentDir(instanceId, entry.kind, entry.world)
         fs.mkdirSync(dir, { recursive: true })
         const res = await fetch(primary.url, { headers: { 'User-Agent': UA } })
         if (!res.ok) throw new Error(`Download failed (${res.status}).`)
@@ -492,10 +529,10 @@ export function registerIpc() {
       }
 
       if (fileName !== entry.file) {
-        const dir = contentDir(instanceId, entry.kind)
+        const dir = contentDir(instanceId, entry.kind, entry.world)
         fs.rmSync(path.join(dir, entry.file), { force: true })
         fs.rmSync(path.join(dir, `${entry.file}.disabled`), { force: true })
-        removeContentEntry(instanceId, entry.file)
+        removeContentEntry(instanceId, entry.file, entry.world)
       }
 
       const updated: InstalledContent = { ...entry, file: fileName, versionId, fileId, versionName, installedAt: Date.now() }
@@ -581,6 +618,7 @@ export function registerIpc() {
         loaderVersion: result.loaderVersion,
         installed: false,
       })
+      enableBundledResourcePacks(instance.id)
       send({ stage: 'Modpack files ready', detail: `${fileName ?? 'pack'} — installing loader`, current: 1, total: 1 })
       finishDownload(download.id, 'done')
       return getInstance(instance.id)
@@ -601,10 +639,19 @@ export function registerIpc() {
   ipcMain.handle('curseforge:categories', (_e, kind: CfKind) => getCategories(kind))
   ipcMain.handle('curseforge:versions', () => getGameVersions())
 
-  ipcMain.handle('curseforge:install', async (_e, instanceId: string, modId: number, fileId: number) => {
-    const instance = getInstance(instanceId)
+  ipcMain.handle('curseforge:install', async (event, instanceId: string, modId: number, fileId: number) => {
+    let instance = getInstance(instanceId)
     if (!instance) throw new Error('Instance not found.')
     const [mod, file] = await Promise.all([getMod(Number(modId)), getFile(Number(modId), Number(fileId))])
+
+    const kind = kindForClass(mod.classId)
+    if (kind === 'mod') {
+      instance = await ensureModLoader(instance, file.gameVersions, (progress) => {
+        event.sender.send('install:progress', { instanceId, ...progress, at: Date.now() })
+      })
+    }
+    const targetWorld = kind === 'datapack' ? resolveDatapackWorld(instanceId) : undefined
+
     const download = startDownload({
       kind: 'content',
       title: `Installing ${mod.name}`,
@@ -613,8 +660,12 @@ export function registerIpc() {
       imageUrl: mod.logo,
     })
     try {
-      const result = await installCurseForgeContent(instanceId, mod, file, (progress) =>
-        progressToDownload(download.id, progress),
+      const result = await installCurseForgeContent(
+        instanceId,
+        mod,
+        file,
+        (progress) => progressToDownload(download.id, progress),
+        targetWorld,
       )
       finishDownload(download.id, 'done')
       const entry = listContent(instanceId).find((c) => c.file === result.file)
@@ -661,6 +712,7 @@ export function registerIpc() {
         loaderVersion: result.loaderVersion,
         installed: false,
       })
+      enableBundledResourcePacks(instance.id)
       finishDownload(download.id, 'done')
       return getInstance(instance.id)
     } catch (err: any) {
@@ -886,7 +938,8 @@ export function registerIpc() {
   /* -------------------------------------------------------- content import */
 
   ipcMain.handle('content:import', async (_e, id: string, kind: ContentKind, world?: string) => {
-    const dir = contentDir(id, kind, world)
+    const targetWorld = kind === 'datapack' ? resolveDatapackWorld(id, world) : undefined
+    const dir = contentDir(id, kind, targetWorld)
     fs.mkdirSync(dir, { recursive: true })
     const filters: Record<string, string[]> = {
       mod: ['jar'],
@@ -917,7 +970,7 @@ export function registerIpc() {
         installedAt: Date.now(),
         size: fs.statSync(source).size,
         provider: 'manual',
-        world,
+        world: targetWorld,
       }
       recordContent(id, entry)
       imported.push(entry)

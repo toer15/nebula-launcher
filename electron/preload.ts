@@ -101,8 +101,8 @@ const api = {
     list: (instanceId: string) => invoke('content:list', instanceId),
     install: (instanceId: string, projectId: string, versionId: string, world?: string) =>
       invoke('content:install', instanceId, projectId, versionId, world),
-    toggle: (instanceId: string, file: string) => invoke('content:toggle', instanceId, file),
-    remove: (instanceId: string, file: string) => invoke('content:remove', instanceId, file),
+    toggle: (instanceId: string, file: string, world?: string) => invoke('content:toggle', instanceId, file, world),
+    remove: (instanceId: string, file: string, world?: string) => invoke('content:remove', instanceId, file, world),
     update: (instanceId: string, file: string) => invoke('content:update', instanceId, file),
     checkUpdates: (instanceId: string) => invoke('content:checkUpdates', instanceId),
     openFolder: (instanceId: string, kind: string) => invoke('content:openFolder', instanceId, kind),
