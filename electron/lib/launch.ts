@@ -75,7 +75,7 @@ export function buildArguments(
     resolution_height: String(settings.gameHeight),
     quickPlayPath: '',
     launcher_name: 'Nebula',
-    launcher_version: '1.1.1',
+    launcher_version: '1.1.2',
     classpath,
     classpath_separator: path.delimiter,
     library_directory: librariesDir(),

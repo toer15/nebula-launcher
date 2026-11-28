@@ -4,6 +4,7 @@ import TopBar from './components/TopBar'
 import Toasts, { type ToastItem } from './components/Toast'
 import JavaNotice from './components/JavaNotice'
 import UpdateNotice from './components/UpdateNotice'
+import AccountSetupModal from './components/AccountSetupModal'
 import CreateInstanceModal from './components/CreateInstanceModal'
 import Home from './pages/Home'
 import Versions from './pages/Versions'
@@ -74,6 +75,7 @@ export type AppContext = {
   refreshProfile: (force?: boolean) => Promise<AccountProfile | null>
   refreshInfo: () => Promise<void>
   refreshDownloads: () => Promise<void>
+  openAccountSetup: () => void
   notify: (message: string, kind?: 'info' | 'success' | 'error') => void
   install: (instanceId: string) => Promise<void>
   launch: (instanceId: string) => Promise<void>
@@ -124,6 +126,9 @@ export default function App() {
   const [states, setStates] = useState<Record<string, LaunchState>>({})
   const [createOpen, setCreateOpen] = useState<{ mcVersion?: string } | null>(null)
   const [query, setQuery] = useState('')
+  const [accountsLoaded, setAccountsLoaded] = useState(false)
+  const [authOpen, setAuthOpen] = useState(false)
+  const authChecked = useRef(false)
   const routeRef = useRef(route)
   routeRef.current = route
 
@@ -150,6 +155,8 @@ export default function App() {
       setActiveAccount(data.accounts.find((a) => a.id === data.activeId) ?? null)
     } catch {
       /* ignore */
+    } finally {
+      setAccountsLoaded(true)
     }
   }, [])
 
@@ -190,6 +197,14 @@ export default function App() {
     })()
   }, [refresh, refreshSettings, refreshAccounts, refreshDownloads, refreshInfo, refreshProfile])
 
+  // First launch with no saved accounts opens the account chooser. This runs
+  // once, after both settings and the account list have loaded.
+  useEffect(() => {
+    if (!settings || !accountsLoaded || authChecked.current) return
+    authChecked.current = true
+    if (accounts.length === 0) setAuthOpen(true)
+  }, [settings, accountsLoaded, accounts.length])
+
   // Re-read the Minecraft profile when the selected account changes so the
   // top-right avatar can never show the previous player's skin.
   useEffect(() => {
@@ -199,14 +214,17 @@ export default function App() {
 
   // Catch skins changed outside the launcher, and keep long sessions fresh.
   useEffect(() => {
-    const onFocus = () => void refreshProfile(false)
+    const onFocus = () => {
+      void refreshProfile(false)
+      void refreshAccounts()
+    }
     window.addEventListener('focus', onFocus)
     const timer = window.setInterval(() => void refreshProfile(false), 4 * 60 * 1000)
     return () => {
       window.removeEventListener('focus', onFocus)
       window.clearInterval(timer)
     }
-  }, [refreshProfile])
+  }, [refreshProfile, refreshAccounts])
 
   useEffect(() => {
     const offDownloads = window.nebula.downloads.on((items) => setDownloads(items))
@@ -343,6 +361,7 @@ export default function App() {
 
   const openCreate = useCallback((mcVersion?: string) => setCreateOpen({ mcVersion }), [])
   const openProject = useCallback((id: string, kind: string) => navigate({ name: 'project', id, kind }), [navigate])
+  const openAccountSetup = useCallback(() => setAuthOpen(true), [])
 
   const ctx: AppContext = useMemo(
     () => ({
@@ -361,6 +380,7 @@ export default function App() {
       refreshProfile,
       refreshInfo,
       refreshDownloads,
+      openAccountSetup,
       notify,
       install,
       launch,
@@ -386,6 +406,7 @@ export default function App() {
       refreshProfile,
       refreshInfo,
       refreshDownloads,
+      openAccountSetup,
       notify,
       install,
       launch,
@@ -454,6 +475,8 @@ export default function App() {
       {createOpen && (
         <CreateInstanceModal ctx={ctx} initialVersion={createOpen.mcVersion} onClose={() => setCreateOpen(null)} />
       )}
+
+      {authOpen && <AccountSetupModal ctx={ctx} onClose={() => setAuthOpen(false)} />}
 
       <Toasts items={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
     </div>

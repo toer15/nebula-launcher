@@ -256,7 +256,7 @@ const demoLogBodies: Record<string, string> = {
 let demoJavaRuntimes: JavaRuntime[] = []
 const demoJavaListeners = new Set<(payload: any) => void>()
 
-let demoUpdateState: UpdateState = { status: 'idle', currentVersion: '1.1.1-demo' }
+let demoUpdateState: UpdateState = { status: 'idle', currentVersion: '1.1.2-demo' }
 const emitDemoUpdate = (patch: Partial<UpdateState>) => {
   demoUpdateState = { ...demoUpdateState, ...patch }
   listeners.updates.forEach((fn) => fn(demoUpdateState))
@@ -305,6 +305,11 @@ let demoAccounts: (Account & { active?: boolean })[] = [
     active: false,
   },
 ]
+
+// Preview the first-launch account chooser with ?fresh=1.
+if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('fresh')) {
+  demoAccounts = []
+}
 
 let demoDownloads: DownloadItem[] = [
   {
@@ -448,7 +453,7 @@ export function installDemoBridge() {
 
   const api = {
     info: async () => ({
-      appVersion: '1.1.1-demo',
+      appVersion: '1.1.2-demo',
       platform: 'browser',
       userData: 'Preview mode — run `npm run dev` for the real launcher',
       totalInstances: demoInstances.length,

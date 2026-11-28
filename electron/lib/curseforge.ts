@@ -18,7 +18,7 @@ import { gameDir } from './paths'
 import { getSettings } from './store'
 
 const BASE = 'https://api.curseforge.com/v1'
-const UA = 'NebulaLauncher/1.1.1'
+const UA = 'NebulaLauncher/1.1.2'
 export const GAME_ID = 432
 
 export const CLASS_IDS = {

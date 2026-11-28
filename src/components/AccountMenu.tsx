@@ -236,7 +236,7 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
                 className="link"
                 onClick={() => {
                   close()
-                  ctx.navigate({ name: 'accounts', add: true })
+                  ctx.openAccountSetup()
                 }}
               >
                 Sign in again
@@ -289,7 +289,7 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
                 className="btn primary sm"
                 onClick={() => {
                   close()
-                  ctx.navigate({ name: 'accounts', add: true })
+                  ctx.openAccountSetup()
                 }}
               >
                 Sign in
@@ -310,10 +310,10 @@ export default function AccountMenu({ ctx }: { ctx: AppContext }) {
             <MenuAction
               icon={Plus}
               label="Add Another Account"
-              hint="Sign in to another Microsoft account"
+              hint="Add a free profile or another Microsoft account"
               onClick={() => {
                 close()
-                ctx.navigate({ name: 'accounts', add: true })
+                ctx.openAccountSetup()
               }}
             />
             <MenuAction

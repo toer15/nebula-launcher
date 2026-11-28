@@ -71,7 +71,7 @@ import { checkForUpdates, downloadUpdate, getUpdateState, installUpdate } from '
 
 const installs = new Map<string, AbortController>()
 const processes = new Map<string, { child: ChildProcess; startedAt: number }>()
-const UA = 'NebulaLauncher/1.1.1'
+const UA = 'NebulaLauncher/1.1.2'
 
 function progressToDownload(id: string, progress: Progress) {
   updateDownload(id, {
