@@ -14,7 +14,6 @@ const DEFAULTS: Settings = {
   gameWidth: 1280,
   gameHeight: 720,
   fullscreen: false,
-  microsoftClientId: '',
   accent: 'violet',
   theme: 'nebula',
   reduceMotion: false,

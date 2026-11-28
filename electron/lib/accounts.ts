@@ -2,7 +2,13 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Account, AccountProfile, SkinModel } from '../../shared/types'
-import { emailFromIdentityToken, emailVerifiedFromIdentityToken, exchangeMicrosoftToken, refreshMicrosoftToken } from './auth'
+import {
+  emailFromIdentityToken,
+  emailVerifiedFromIdentityToken,
+  exchangeMicrosoftToken,
+  isLegacyMicrosoftClient,
+  refreshMicrosoftToken,
+} from './auth'
 import type { AuthProfile } from './launch'
 import { rootDir } from './paths'
 import { getSettings } from './store'
@@ -34,7 +40,7 @@ type LiveMinecraftProfile = {
 
 const TOKEN_TTL = 1000 * 60 * 60 * 12
 const PROFILE_TTL = 1000 * 45
-const UA = 'NebulaLauncher/1.2.0'
+const UA = 'NebulaLauncher/1.3.0'
 
 const file = () => path.join(rootDir(), 'accounts.json')
 
@@ -239,7 +245,10 @@ async function freshMicrosoftToken(account: StoredAccount): Promise<string> {
       throw new Error('Your Java account session expired. Log in again from the Accounts tab.')
     }
 
-    const profile = await exchangeMicrosoftToken(refreshed.access_token)
+    const profile = await exchangeMicrosoftToken(
+      refreshed.access_token,
+      isLegacyMicrosoftClient(account.clientId),
+    )
     const email = emailFromIdentityToken(refreshed.id_token) ?? account.email
     const emailVerified = emailVerifiedFromIdentityToken(refreshed.id_token) || account.emailVerified === true
     const accessTokenAt = Date.now()

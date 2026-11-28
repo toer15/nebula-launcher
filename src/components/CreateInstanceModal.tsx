@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Check, Loader2 } from 'lucide-react'
 import Modal from './Modal'
 import type { AppContext } from '../App'
 import type { LoaderOption } from '../types'
@@ -11,9 +11,21 @@ const TYPE_LABELS: Record<string, string> = {
   old_alpha: 'Alpha',
 }
 
-function versionGroups(versions: { id: string; type: string }[], search: string) {
+type VersionType = 'all' | 'release' | 'snapshot' | 'old_beta' | 'old_alpha'
+
+const VERSION_TYPES: { key: VersionType; label: string }[] = [
+  { key: 'all', label: 'All versions' },
+  { key: 'release', label: 'Releases' },
+  { key: 'snapshot', label: 'Snapshots' },
+  { key: 'old_beta', label: 'Beta' },
+  { key: 'old_alpha', label: 'Alpha' },
+]
+
+function versionGroups(versions: { id: string; type: string }[], search: string, versionType: VersionType) {
   const q = search.trim().toLowerCase()
-  const filtered = q ? versions.filter((v) => v.id.toLowerCase().includes(q)) : versions
+  const filtered = versions.filter(
+    (v) => (versionType === 'all' || v.type === versionType) && (!q || v.id.toLowerCase().includes(q)),
+  )
   const order = ['release', 'snapshot', 'old_beta', 'old_alpha']
   const groups: { label: string; items: { id: string; type: string }[] }[] = []
   for (const type of order) {
@@ -44,12 +56,19 @@ export default function CreateInstanceModal({
   const [mcVersion, setMcVersion] = useState(initialVersion ?? '')
   const [versions, setVersions] = useState<{ id: string; type: string }[]>([])
   const [versionSearch, setVersionSearch] = useState('')
+  const [versionType, setVersionType] = useState<VersionType>('all')
   const [loader, setLoader] = useState('vanilla')
   const [loaderVersions, setLoaderVersions] = useState<LoaderOption[]>([])
   const [loaderVersion, setLoaderVersion] = useState('')
   const [busy, setBusy] = useState(false)
   const [loadingLoaders, setLoadingLoaders] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const groups = useMemo(
+    () => versionGroups(versions, versionSearch, versionType),
+    [versions, versionSearch, versionType],
+  )
+  const matchingVersions = groups.reduce((count, group) => count + group.items.length, 0)
 
   useEffect(() => {
     ;(async () => {
@@ -154,17 +173,46 @@ export default function CreateInstanceModal({
           onChange={(e) => setVersionSearch(e.target.value)}
           style={{ marginBottom: 8 }}
         />
-        <select className="select" value={mcVersion} onChange={(e) => setMcVersion(e.target.value)}>
-          {versionGroups(versions, versionSearch).map((group) => (
-            <optgroup key={group.label} label={group.label}>
-              {group.items.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.id}
-                </option>
-              ))}
-            </optgroup>
+        <div className="chip-row" style={{ marginBottom: 8 }}>
+          {VERSION_TYPES.map((type) => (
+            <button
+              key={type.key}
+              type="button"
+              className={`chip${versionType === type.key ? ' active' : ''}`}
+              onClick={() => setVersionType(type.key)}
+            >
+              {type.label}
+            </button>
           ))}
-        </select>
+        </div>
+        <div className="version-picker-meta">
+          <span>{matchingVersions.toLocaleString()} versions</span>
+          <span>Selected: {mcVersion || '—'}</span>
+        </div>
+        <div className="version-picker" role="listbox" aria-label="Minecraft versions">
+          {groups.length === 0 ? (
+            <div className="version-picker-empty">No versions match that search.</div>
+          ) : (
+            groups.map((group) => (
+              <div key={group.label} className="version-group">
+                <div className="version-group-label">{group.label}</div>
+                {group.items.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    role="option"
+                    aria-selected={mcVersion === v.id}
+                    className={`version-option${mcVersion === v.id ? ' active' : ''}`}
+                    onClick={() => setMcVersion(v.id)}
+                  >
+                    <span>{v.id}</span>
+                    {mcVersion === v.id && <Check size={13} />}
+                  </button>
+                ))}
+              </div>
+            ))
+          )}
+        </div>
       </div>
 
       <div className="field">

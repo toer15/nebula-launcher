@@ -1,39 +1,23 @@
 import { useEffect, useState } from 'react'
-import { Check, ExternalLink, Loader2, LogOut, Plus, ShieldCheck, Trash2, UserRound } from 'lucide-react'
+import { Check, Loader2, LogOut, Plus, ShieldCheck, Trash2, UserRound } from 'lucide-react'
 import type { AppContext } from '../App'
 import type { DeviceCodePayload } from '../types'
 import SkinHead from '../components/SkinHead'
 
 export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; autoAdd?: boolean }) {
-  const [clientId, setClientId] = useState(ctx.settings.microsoftClientId)
   const [device, setDevice] = useState<DeviceCodePayload | null>(null)
   const [busy, setBusy] = useState(false)
   const [offlineName, setOfflineName] = useState('')
   const [adding, setAdding] = useState<'microsoft' | 'offline' | null>(null)
 
   useEffect(() => {
-    setClientId(ctx.settings.microsoftClientId)
-  }, [ctx.settings.microsoftClientId])
-
-  useEffect(() => {
     if (autoAdd) setAdding('microsoft')
   }, [autoAdd])
 
-  const saveClientId = async (value: string) => {
-    setClientId(value)
-    await window.nebula.settings.set({ microsoftClientId: value })
-    await ctx.refreshSettings()
-  }
-
   const startMicrosoft = async () => {
-    if (!clientId.trim()) {
-      ctx.notify('Add your Azure client ID first', 'error')
-      return
-    }
     setBusy(true)
     try {
-      await saveClientId(clientId.trim())
-      const code = await window.nebula.accounts.microsoftStart(clientId.trim())
+      const code = await window.nebula.accounts.microsoftStart()
       setDevice(code)
       window.nebula.shell.openExternal(code.verification_uri)
     } catch (err: any) {
@@ -47,7 +31,7 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
     if (!device) return
     setBusy(true)
     try {
-      const account = await window.nebula.accounts.microsoftComplete(clientId.trim(), device)
+      const account = await window.nebula.accounts.microsoftComplete(device)
       ctx.notify(`Signed in as ${account.username}`, 'success')
       setDevice(null)
       setAdding(null)
@@ -196,18 +180,15 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
 
             {adding === 'microsoft' && (
               <div className="account-add">
-                <div className="field">
-                  <label>Microsoft app client ID</label>
-                  <input
-                    className="input"
-                    placeholder="00000000-0000-0000-0000-000000000000"
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                    onBlur={() => clientId !== ctx.settings.microsoftClientId && saveClientId(clientId)}
-                  />
-                  <div className="hint">
-                    Java account sign-in uses Microsoft. Register a free app in the Azure portal (personal Microsoft
-                    accounts, allow public client flows) and paste its client ID. It is only used for sign-in.
+                <div className="row" style={{ gap: 12, alignItems: 'flex-start', marginBottom: 12 }}>
+                  <div className="auth-step-icon microsoft" style={{ margin: 0, flex: '0 0 auto' }}>
+                    <ShieldCheck size={20} />
+                  </div>
+                  <div>
+                    <b>Sign in with your Java account</b>
+                    <p className="hint" style={{ margin: '4px 0 0' }}>
+                      Use the Microsoft account linked to Minecraft: Java Edition. No extra setup is needed.
+                    </p>
                   </div>
                 </div>
 
@@ -227,18 +208,10 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
                     </div>
                   </div>
                 ) : (
-                  <div className="row" style={{ gap: 8 }}>
-                    <button className="btn primary" onClick={startMicrosoft} disabled={busy}>
-                      {busy ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}
-                      Log in with Java account
-                    </button>
-                    <button
-                      className="btn ghost sm"
-                      onClick={() => window.nebula.shell.openExternal('https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade')}
-                    >
-                      <ExternalLink size={12} /> Azure portal
-                    </button>
-                  </div>
+                  <button className="btn primary" onClick={startMicrosoft} disabled={busy}>
+                    {busy ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}
+                    {busy ? 'Starting sign-in…' : 'Sign in with Microsoft'}
+                  </button>
                 )}
               </div>
             )}
@@ -311,7 +284,7 @@ export default function Accounts({ ctx, autoAdd = false }: { ctx: AppContext; au
           <div className="card">
             <h3 style={{ marginTop: 0 }}>How it works</h3>
             <ul className="tiny-list">
-              <li>Java account sign-in uses Microsoft’s device-code flow — no password ever touches the launcher.</li>
+              <li>Java account sign-in opens Microsoft’s secure page — no password or extra setup is required.</li>
               <li>Refresh tokens are stored locally so you stay signed in between sessions.</li>
               <li>Skins are applied through the official Minecraft Services skin endpoint.</li>
               <li>Each account keeps its own skin, so switching profiles switches what the game shows.</li>

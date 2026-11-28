@@ -23,7 +23,6 @@ type Step = 'choose' | 'offline' | 'microsoft' | 'device' | 'success'
 export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; onClose: () => void }) {
   const [step, setStep] = useState<Step>('choose')
   const [offlineName, setOfflineName] = useState('')
-  const [clientId, setClientId] = useState(ctx.settings.microsoftClientId)
   const [device, setDevice] = useState<DeviceCodePayload | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -39,10 +38,6 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
       attempt.current += 1
     }
   }, [])
-
-  useEffect(() => {
-    setClientId(ctx.settings.microsoftClientId)
-  }, [ctx.settings.microsoftClientId])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -79,11 +74,11 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
     }
   }
 
-  const waitForApproval = async (id: string, code: DeviceCodePayload, run: number) => {
+  const waitForApproval = async (code: DeviceCodePayload, run: number) => {
     setBusy(true)
     setError(null)
     try {
-      const next = await window.nebula.accounts.microsoftComplete(id, code)
+      const next = await window.nebula.accounts.microsoftComplete(code)
       if (!alive.current || attempt.current !== run) return
       await finish(next)
       ctx.notify(`Signed in as ${next.username}`, 'success')
@@ -97,24 +92,17 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
   }
 
   const startMicrosoft = async () => {
-    const id = clientId.trim()
-    if (!id) {
-      setError('Paste the launcher app client ID to continue.')
-      return
-    }
     setBusy(true)
     setError(null)
     try {
-      await window.nebula.settings.set({ microsoftClientId: id })
-      await ctx.refreshSettings()
-      const code = await window.nebula.accounts.microsoftStart(id)
+      const code = await window.nebula.accounts.microsoftStart()
       if (!alive.current) return
       setDevice(code)
       setStep('device')
       setBusy(false)
       window.nebula.shell.openExternal(code.verification_uri).catch(() => {})
       const run = ++attempt.current
-      void waitForApproval(id, code, run)
+      void waitForApproval(code, run)
     } catch (err: any) {
       if (alive.current) {
         setError(err?.message ?? 'Java account sign-in could not start.')
@@ -254,52 +242,18 @@ export default function AccountSetupModal({ ctx, onClose }: { ctx: AppContext; o
             </div>
             <h3>Continue with your Java account</h3>
             <p>
-              Java Edition accounts sign in through Microsoft. Nebula opens Microsoft’s device-code page; your
-              password never touches the launcher.
+              Sign in with the Microsoft account linked to Minecraft: Java Edition. Nebula opens Microsoft’s secure
+              page and never sees your password. No extra setup is needed.
             </p>
-
-            <div className="auth-field">
-              <label className="auth-label" htmlFor="auth-client-id">
-                Microsoft app client ID
-              </label>
-              <input
-                id="auth-client-id"
-                className="input auth-input mono"
-                placeholder="00000000-0000-0000-0000-000000000000"
-                value={clientId}
-                onChange={(event) => {
-                  setClientId(event.target.value)
-                  setError(null)
-                }}
-                spellCheck={false}
-              />
-              <div className="auth-note">
-                {ctx.settings.microsoftClientId
-                  ? 'Your saved app ID is prefilled — replace it here if needed. '
-                  : 'One-time setup: register a free app in Azure, choose personal Microsoft accounts and allow public client flows, then paste its client ID here. This enables Java account sign-in. '}
-                <button
-                  className="link"
-                  onClick={() =>
-                    window.nebula.shell
-                      .openExternal(
-                        'https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade',
-                      )
-                      .catch(() => {})
-                  }
-                >
-                  Open Azure portal <ExternalLink size={11} />
-                </button>
-              </div>
-            </div>
 
             {error && <div className="auth-error">{error}</div>}
             <button
               className="btn primary auth-submit"
               onClick={startMicrosoft}
-              disabled={busy || !clientId.trim()}
+              disabled={busy}
             >
               {busy ? <Loader2 size={15} className="spin" /> : <ShieldCheck size={15} />}
-              {busy ? 'Starting Java account sign-in…' : 'Continue with Java account'}
+              {busy ? 'Starting Java account sign-in…' : 'Continue with Microsoft'}
             </button>
             <div className="auth-note centered">You’ll approve the login with Microsoft.</div>
           </div>

@@ -3,7 +3,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import type { ContentKind, DownloadItem, Instance, InstalledContent, Progress } from '../shared/types'
-import { loginWithMicrosoft, startDeviceFlow, type DeviceCode } from './lib/auth'
+import {
+  DEFAULT_MICROSOFT_CLIENT_ID,
+  loginWithMicrosoft,
+  startDeviceFlow,
+  type DeviceCode,
+} from './lib/auth'
 import {
   activeAuthProfile,
   activeStoredAccount,
@@ -73,7 +78,7 @@ import { checkForUpdates, downloadUpdate, getUpdateState, installUpdate } from '
 
 const installs = new Map<string, AbortController>()
 const processes = new Map<string, { child: ChildProcess; startedAt: number }>()
-const UA = 'NebulaLauncher/1.2.0'
+const UA = 'NebulaLauncher/1.3.0'
 
 function progressToDownload(id: string, progress: Progress) {
   updateDownload(id, {
@@ -707,14 +712,15 @@ export function registerIpc() {
     return account
   })
 
-  ipcMain.handle('accounts:microsoftStart', async (_e, clientId: string) => {
-    if (!clientId) throw new Error('Add a Microsoft app client ID to enable Java account sign-in.')
-    return startDeviceFlow(clientId)
-  })
+  ipcMain.handle('accounts:microsoftStart', () => startDeviceFlow(DEFAULT_MICROSOFT_CLIENT_ID))
 
-  ipcMain.handle('accounts:microsoftComplete', async (_e, clientId: string, deviceCode: DeviceCode) => {
-    const { profile, refreshToken } = await loginWithMicrosoft(clientId, deviceCode, () => {})
-    const account = upsertMicrosoft(profile, refreshToken, clientId)
+  ipcMain.handle('accounts:microsoftComplete', async (_e, deviceCode: DeviceCode) => {
+    const { profile, refreshToken } = await loginWithMicrosoft(
+      DEFAULT_MICROSOFT_CLIENT_ID,
+      deviceCode,
+      () => {},
+    )
+    const account = upsertMicrosoft(profile, refreshToken, DEFAULT_MICROSOFT_CLIENT_ID)
     setSettings({ username: profile.username })
     await syncActiveProfile()
     invalidateProfile()

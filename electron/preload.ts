@@ -90,9 +90,8 @@ const api = {
     setActive: (id: string) => invoke('accounts:setActive', id),
     remove: (id: string) => invoke('accounts:remove', id),
     offline: (username: string) => invoke('accounts:offline', username),
-    microsoftStart: (clientId: string) => invoke('accounts:microsoftStart', clientId),
-    microsoftComplete: (clientId: string, deviceCode: unknown) =>
-      invoke('accounts:microsoftComplete', clientId, deviceCode),
+    microsoftStart: () => invoke('accounts:microsoftStart'),
+    microsoftComplete: (deviceCode: unknown) => invoke('accounts:microsoftComplete', deviceCode),
     refresh: () => invoke('accounts:refresh'),
     profile: (force?: boolean) => invoke('accounts:profile', force),
     signOut: () => invoke('accounts:signOut'),

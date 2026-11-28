@@ -103,7 +103,6 @@ export type Settings = {
   gameWidth: number
   gameHeight: number
   fullscreen: boolean
-  microsoftClientId: string
   accent: 'violet' | 'magenta' | 'cyan'
   theme: 'nebula' | 'midnight' | 'aurora'
   reduceMotion: boolean

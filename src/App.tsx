@@ -106,7 +106,6 @@ const FALLBACK_SETTINGS: Settings = {
   gameWidth: 1280,
   gameHeight: 720,
   fullscreen: false,
-  microsoftClientId: '',
   accent: 'violet',
   theme: 'nebula',
   reduceMotion: false,
