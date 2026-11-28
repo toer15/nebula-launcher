@@ -1,0 +1,368 @@
+import { useEffect, useState } from 'react'
+import { Check, Coffee, Download, Loader2, Monitor, Palette, ShieldCheck, Sparkles, Users } from 'lucide-react'
+import type { AppContext } from '../App'
+import type { JavaRuntime } from '../types'
+
+const SECTIONS = [
+  { key: 'appearance', label: 'Appearance', icon: Palette },
+  { key: 'minecraft', label: 'Minecraft', icon: Monitor },
+  { key: 'java', label: 'Java', icon: Coffee },
+  { key: 'downloads', label: 'Downloads', icon: Download },
+  { key: 'launcher', label: 'Launcher', icon: Sparkles },
+  { key: 'accounts', label: 'Accounts', icon: Users },
+]
+
+const THEMES = [
+  { key: 'nebula', label: 'Nebula', hint: 'Violet night' },
+  { key: 'midnight', label: 'Midnight', hint: 'Deep blue' },
+  { key: 'aurora', label: 'Aurora', hint: 'Teal glow' },
+] as const
+
+const ACCENTS = [
+  { key: 'violet', label: 'Violet', color: '#8b5cf6' },
+  { key: 'magenta', label: 'Magenta', color: '#e052c8' },
+  { key: 'cyan', label: 'Cyan', color: '#22d3ee' },
+] as const
+
+export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext; initialSection?: string }) {
+  const [section, setSection] = useState(initialSection ?? 'appearance')
+  const [draft, setDraft] = useState(ctx.settings)
+  const [java, setJava] = useState<JavaRuntime[]>([])
+  const [busy, setBusy] = useState(false)
+  const [cfStatus, setCfStatus] = useState<{ configured: boolean; message?: string } | null>(null)
+
+  useEffect(() => {
+    setDraft(ctx.settings)
+  }, [ctx.settings])
+
+  useEffect(() => {
+    if (initialSection) setSection(initialSection)
+  }, [initialSection])
+
+  useEffect(() => {
+    window.nebula.java.list().then(setJava).catch(() => setJava([]))
+    window.nebula.curseforge.status().then(setCfStatus).catch(() => setCfStatus(null))
+  }, [])
+
+  const save = async (patch: Partial<typeof draft>) => {
+    const next = { ...draft, ...patch }
+    setDraft(next)
+    const saved = await window.nebula.settings.set(next)
+    await ctx.refreshSettings()
+    return saved
+  }
+
+  const downloadJava = async () => {
+    setBusy(true)
+    try {
+      await window.nebula.java.download(21)
+      setJava(await window.nebula.java.list())
+      ctx.notify('Java 21 installed', 'success')
+      ctx.refreshDownloads()
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Java download failed', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveCurseForgeKey = async () => {
+    setBusy(true)
+    try {
+      await window.nebula.settings.set({ curseforgeApiKey: draft.curseforgeApiKey.trim() })
+      await ctx.refreshSettings()
+      setCfStatus(await window.nebula.curseforge.status())
+      ctx.notify('CurseForge key saved', 'success')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Could not save the key', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div>
+      <div className="page-head">
+        <div>
+          <h1>Settings</h1>
+          <p>Appearance, Minecraft, Java, downloads and launcher behaviour.</p>
+        </div>
+      </div>
+
+      <div className="settings-grid">
+        <div className="settings-nav">
+          {SECTIONS.map((s) => {
+            const Icon = s.icon
+            return (
+              <button key={s.key} className={section === s.key ? 'active' : ''} onClick={() => setSection(s.key)}>
+                <Icon size={14} /> {s.label}
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="settings-panel">
+          {section === 'appearance' && (
+            <div className="card">
+              <h2>Appearance</h2>
+              <p className="sub">Pick a palette. Changes apply immediately across the whole launcher.</p>
+
+              <div className="field">
+                <label>Theme</label>
+                <div className="theme-grid">
+                  {THEMES.map((theme) => (
+                    <button
+                      key={theme.key}
+                      className={`theme-card${draft.theme === theme.key ? ' active' : ''}`}
+                      onClick={() => save({ theme: theme.key })}
+                    >
+                      <span className={`theme-swatch ${theme.key}`} />
+                      <b>{theme.label}</b>
+                      <span>{theme.hint}</span>
+                      {draft.theme === theme.key && <Check size={13} className="theme-check" />}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="field" style={{ marginTop: 18 }}>
+                <label>Accent</label>
+                <div className="row" style={{ gap: 8 }}>
+                  {ACCENTS.map((accent) => (
+                    <button
+                      key={accent.key}
+                      className={`accent-dot${draft.accent === accent.key ? ' active' : ''}`}
+                      style={{ ['--dot' as string]: accent.color }}
+                      onClick={() => save({ accent: accent.key })}
+                      title={accent.label}
+                    >
+                      <span />
+                      {accent.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="setting-row" style={{ marginTop: 18 }}>
+                <div className="info">
+                  <b>Reduce motion</b>
+                  <span>Turn off hover lifts, page fades and the spinning preview.</span>
+                </div>
+                <div className="control">
+                  <button
+                    className={`toggle${draft.reduceMotion ? ' on' : ''}`}
+                    onClick={() => save({ reduceMotion: !draft.reduceMotion })}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {section === 'minecraft' && (
+            <div className="card">
+              <h2>Minecraft</h2>
+              <div className="field">
+                <label>Resolution</label>
+                <div className="row">
+                  <input
+                    className="input"
+                    type="number"
+                    value={draft.gameWidth}
+                    onChange={(e) => save({ gameWidth: Number(e.target.value) })}
+                  />
+                  <span className="muted">×</span>
+                  <input
+                    className="input"
+                    type="number"
+                    value={draft.gameHeight}
+                    onChange={(e) => save({ gameHeight: Number(e.target.value) })}
+                  />
+                </div>
+              </div>
+              <div className="setting-row">
+                <div className="info">
+                  <b>Start fullscreen</b>
+                  <span>Launch the game without a window border.</span>
+                </div>
+                <div className="control">
+                  <button className={`toggle${draft.fullscreen ? ' on' : ''}`} onClick={() => save({ fullscreen: !draft.fullscreen })} />
+                </div>
+              </div>
+
+              <div className="field" style={{ marginTop: 18 }}>
+                <label>Default memory (MB)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={1024}
+                  step={512}
+                  value={draft.memoryMb}
+                  onChange={(e) => save({ memoryMb: Number(e.target.value) })}
+                />
+                <div className="hint">Applied to new instances. Existing instances keep their own value.</div>
+              </div>
+
+              <div className="field" style={{ marginTop: 18 }}>
+                <label>Extra JVM arguments</label>
+                <input
+                  className="input mono"
+                  placeholder="-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions"
+                  value={draft.jvmArgs}
+                  onChange={(e) => save({ jvmArgs: e.target.value })}
+                />
+                <div className="hint">Passed to every launch after the memory flags.</div>
+              </div>
+            </div>
+          )}
+
+          {section === 'java' && (
+            <div className="card">
+              <h2>Java runtime</h2>
+              <p className="sub">Minecraft needs a matching Java version. The launcher downloads one automatically.</p>
+              <div className="list">
+                {java.length === 0 ? (
+                  <div className="empty" style={{ padding: 24 }}>
+                    <b>No Java found</b>
+                    <span>Download a managed runtime to start playing.</span>
+                  </div>
+                ) : (
+                  java.map((runtime) => (
+                    <div key={runtime.path} className="list-row">
+                      <div className="icon-fallback">
+                        <Coffee size={18} />
+                      </div>
+                      <div className="info">
+                        <b>Java {runtime.version}</b>
+                        <span className="mono">{runtime.path}</span>
+                      </div>
+                      <span className="badge installed">{runtime.source}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="row" style={{ marginTop: 14 }}>
+                <button className="btn primary" onClick={downloadJava} disabled={busy}>
+                  {busy ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+                  Download Java 21
+                </button>
+                <button className="btn ghost" onClick={() => window.nebula.java.list().then(setJava)}>
+                  Re-scan
+                </button>
+              </div>
+            </div>
+          )}
+
+          {section === 'downloads' && (
+            <div className="card">
+              <h2>Downloads</h2>
+              <div className="field">
+                <label>Parallel downloads</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={32}
+                  value={draft.downloadConcurrency}
+                  onChange={(e) => save({ downloadConcurrency: Number(e.target.value) })}
+                />
+                <div className="hint">Higher is faster on good connections. 8–16 is a sensible range.</div>
+              </div>
+
+              <div className="divider" />
+
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                CurseForge API key
+                {cfStatus?.configured && <span className="badge installed">connected</span>}
+              </h3>
+              <div className="field">
+                <input
+                  className="input mono"
+                  type="password"
+                  placeholder="$2a$10$…"
+                  value={draft.curseforgeApiKey}
+                  onChange={(e) => setDraft({ ...draft, curseforgeApiKey: e.target.value })}
+                  spellCheck={false}
+                />
+                <div className="hint">
+                  Free from{' '}
+                  <button className="link" onClick={() => window.nebula.shell.openExternal('https://console.curseforge.com/')}>
+                    console.curseforge.com
+                  </button>
+                  . Stored locally in your launcher settings and sent only to CurseForge.
+                </div>
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn primary" onClick={saveCurseForgeKey} disabled={busy}>
+                  {busy ? <Loader2 size={14} className="spin" /> : <Check size={14} />} Save key
+                </button>
+                <button
+                  className="btn ghost"
+                  onClick={() => {
+                    setDraft({ ...draft, curseforgeApiKey: '' })
+                    window.nebula.settings.set({ curseforgeApiKey: '' }).then(() => {
+                      ctx.refreshSettings()
+                      window.nebula.curseforge.status().then(setCfStatus)
+                    })
+                  }}
+                >
+                  Remove key
+                </button>
+              </div>
+              <div className="hint" style={{ marginTop: 10 }}>
+                {cfStatus?.message ?? 'Once connected, the CurseForge tab browses and installs without leaving the launcher.'}
+              </div>
+            </div>
+          )}
+
+          {section === 'launcher' && (
+            <div className="card">
+              <h2>Launcher</h2>
+              <div className="setting-row">
+                <div className="info">
+                  <b>Keep launcher open</b>
+                  <span>Leave the launcher running while Minecraft plays.</span>
+                </div>
+                <div className="control">
+                  <button className={`toggle${draft.keepLauncherOpen ? ' on' : ''}`} onClick={() => save({ keepLauncherOpen: !draft.keepLauncherOpen })} />
+                </div>
+              </div>
+              <div className="setting-row">
+                <div className="info">
+                  <b>Show snapshots</b>
+                  <span>Include experimental snapshot versions in the version list.</span>
+                </div>
+                <div className="control">
+                  <button className={`toggle${draft.showSnapshots ? ' on' : ''}`} onClick={() => save({ showSnapshots: !draft.showSnapshots })} />
+                </div>
+              </div>
+              <div className="about-box">
+                <b>Nebula Launcher</b>
+                <span>v{ctx.info?.appVersion ?? '1.1.0'} · Electron</span>
+                <span className="mono">{ctx.info?.userData}</span>
+              </div>
+            </div>
+          )}
+
+          {section === 'accounts' && (
+            <div className="card">
+              <h2>Accounts</h2>
+              <p className="sub">Microsoft sign-in, offline profiles and the active profile live on their own page.</p>
+              <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                <button className="btn primary" onClick={() => ctx.navigate({ name: 'accounts' })}>
+                  <Users size={14} /> Manage accounts
+                </button>
+                <button className="btn ghost" onClick={() => ctx.navigate({ name: 'skins' })}>
+                  <ShieldCheck size={14} /> Change skin
+                </button>
+              </div>
+              <div className="hint" style={{ marginTop: 12 }}>
+                The launcher never sees your Microsoft password — sign-in uses the device-code flow and stores only a
+                refresh token on this computer.
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

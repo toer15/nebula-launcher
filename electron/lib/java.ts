@@ -1,0 +1,148 @@
+import { execFile } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import AdmZip from 'adm-zip'
+import type { JavaRuntime } from '../../shared/types'
+import { downloadFile, fetchJson } from './http'
+import { javaDir } from './paths'
+
+const execFileAsync = promisify(execFile)
+
+const JAVA_EXE = process.platform === 'win32' ? 'java.exe' : 'java'
+
+export async function readJavaVersion(javaPath: string): Promise<JavaRuntime | null> {
+  try {
+    const { stderr, stdout } = await execFileAsync(javaPath, ['-version'], { timeout: 15000 })
+    const output = `${stderr}\n${stdout}`
+    const match = output.match(/version "([^"]+)"/)
+    if (!match) return null
+    const version = match[1]
+    const major = version.startsWith('1.') ? Number(version.split('.')[1]) : Number(version.split('.')[0])
+    return { path: javaPath, major, version, source: 'system' }
+  } catch {
+    return null
+  }
+}
+
+export function findManagedJava(): JavaRuntime[] {
+  const found: JavaRuntime[] = []
+  const base = javaDir()
+  if (!fs.existsSync(base)) return found
+  for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const candidates = [
+      path.join(base, entry.name, 'bin', JAVA_EXE),
+      path.join(base, entry.name, 'jre', 'bin', JAVA_EXE),
+    ]
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        const major = Number(entry.name.replace(/[^0-9]/g, '').slice(0, 2)) || 0
+        found.push({ path: candidate, major, version: entry.name, source: 'managed' })
+        break
+      }
+    }
+  }
+  return found
+}
+
+export function systemJavaCandidates(): string[] {
+  const candidates: string[] = []
+  if (process.env.JAVA_HOME) candidates.push(path.join(process.env.JAVA_HOME, 'bin', JAVA_EXE))
+  if (process.platform === 'win32') {
+    const roots = [
+      'C:\\Program Files\\Java',
+      'C:\\Program Files\\Eclipse Adoptium',
+      'C:\\Program Files\\Microsoft',
+      'C:\\Program Files\\Zulu',
+      'C:\\Program Files\\Amazon Corretto',
+    ]
+    for (const root of roots) {
+      if (!fs.existsSync(root)) continue
+      for (const dir of fs.readdirSync(root)) {
+        candidates.push(path.join(root, dir, 'bin', JAVA_EXE))
+      }
+    }
+  } else {
+    candidates.push('/usr/bin/java', '/usr/local/bin/java', '/opt/homebrew/bin/java')
+  }
+  return candidates
+}
+
+export async function listJava(customPath?: string): Promise<JavaRuntime[]> {
+  const runtimes: JavaRuntime[] = []
+  const seen = new Set<string>()
+
+  const add = async (p: string, source: JavaRuntime['source']) => {
+    if (!p || seen.has(p) || !fs.existsSync(p)) return
+    seen.add(p)
+    const info = await readJavaVersion(p)
+    if (info) runtimes.push({ ...info, source })
+  }
+
+  if (customPath) await add(customPath, 'custom')
+  for (const managed of findManagedJava()) {
+    if (!seen.has(managed.path)) {
+      seen.add(managed.path)
+      const info = await readJavaVersion(managed.path)
+      if (info) runtimes.push({ ...info, source: 'managed' })
+    }
+  }
+  for (const candidate of systemJavaCandidates()) await add(candidate, 'system')
+
+  return runtimes.sort((a, b) => b.major - a.major)
+}
+
+type AdoptiumAsset = {
+  binary: { package: { link: string; name: string; size: number } }
+  version: { major: number; semver: string }
+}
+
+export async function downloadJava(major: number, onProgress?: (percent: number, detail: string) => void): Promise<JavaRuntime> {
+  const os = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'linux'
+  const arch = process.arch === 'ia32' ? 'x86' : process.arch === 'arm64' ? 'aarch64' : 'x64'
+  const url = `https://api.adoptium.net/v3/assets/latest/${major}/hotspot?architecture=${arch}&image_type=jre&os=${os}&vendor=eclipse`
+  const assets = (await fetchJson(url)) as AdoptiumAsset[]
+  if (!Array.isArray(assets) || assets.length === 0) throw new Error(`No Java ${major} runtime available for ${os}/${arch}.`)
+  const asset = assets[0]
+  const target = path.join(javaDir(), `jre-${major}`)
+  const archive = path.join(javaDir(), `jre-${major}-download.zip`)
+
+  onProgress?.(2, `Downloading Java ${major} runtime…`)
+  await downloadFile(asset.binary.package.link, archive, { skipExisting: false })
+
+  onProgress?.(60, 'Extracting Java runtime…')
+  fs.rmSync(target, { recursive: true, force: true })
+  fs.mkdirSync(target, { recursive: true })
+  const zip = new AdmZip(archive)
+  zip.extractAllTo(target, true)
+  fs.rmSync(archive, { force: true })
+
+  onProgress?.(90, 'Verifying Java runtime…')
+  const exe = findJavaIn(target)
+  if (!exe) throw new Error('Java runtime was extracted but no java executable was found.')
+  const info = await readJavaVersion(exe)
+  if (!info) throw new Error('Downloaded Java runtime could not be started.')
+  onProgress?.(100, 'Java ready')
+  return { ...info, source: 'managed' }
+}
+
+function findJavaIn(root: string): string | null {
+  const direct = path.join(root, 'bin', JAVA_EXE)
+  if (fs.existsSync(direct)) return direct
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const candidate = path.join(root, entry.name, 'bin', JAVA_EXE)
+    if (fs.existsSync(candidate)) return candidate
+  }
+  return null
+}
+
+export async function resolveJava(major: number, customPath?: string): Promise<JavaRuntime> {
+  const runtimes = await listJava(customPath)
+  const exact = runtimes.find((r) => r.major === major)
+  if (exact) return exact
+  const newer = runtimes.filter((r) => r.major >= major).sort((a, b) => a.major - b.major)[0]
+  if (newer) return newer
+  return downloadJava(major)
+}

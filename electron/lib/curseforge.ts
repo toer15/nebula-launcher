@@ -1,0 +1,388 @@
+import AdmZip from 'adm-zip'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type {
+  ContentKind,
+  CurseForgeCategory,
+  CurseForgeFile,
+  CurseForgeMod,
+  CurseForgeSearchResult,
+  CurseForgeStatus,
+  Progress,
+} from '../../shared/types'
+import { downloadFile } from './http'
+import { addContent } from './instances'
+import { contentDir } from './mods'
+import { gameDir } from './paths'
+import { getSettings } from './store'
+
+const BASE = 'https://api.curseforge.com/v1'
+const UA = 'NebulaLauncher/1.1.0'
+export const GAME_ID = 432
+
+export const CLASS_IDS = {
+  mod: 6,
+  modpack: 4471,
+  resourcepack: 12,
+  shader: 6552,
+  datapack: 6945,
+  world: 17,
+} as const
+
+export type CfKind = keyof typeof CLASS_IDS
+
+export const LOADER_IDS: Record<string, number> = {
+  forge: 1,
+  fabric: 4,
+  quilt: 5,
+  neoforge: 6,
+}
+
+const SORTS: Record<string, number> = {
+  featured: 1,
+  popularity: 2,
+  updated: 3,
+  name: 4,
+  downloads: 6,
+}
+
+export function curseforgeStatus(): CurseForgeStatus {
+  const fromSettings = (getSettings().curseforgeApiKey || '').trim()
+  if (fromSettings) return { configured: true, source: 'settings' }
+  if ((process.env.CURSEFORGE_API_KEY || '').trim()) return { configured: true, source: 'environment' }
+  return {
+    configured: false,
+    message: 'CurseForge needs a free API key. Create one at console.curseforge.com and paste it below.',
+  }
+}
+
+function apiKey(): string {
+  const fromSettings = (getSettings().curseforgeApiKey || '').trim()
+  if (fromSettings) return fromSettings
+  const fromEnv = (process.env.CURSEFORGE_API_KEY || '').trim()
+  if (fromEnv) return fromEnv
+  throw new Error('Add a CurseForge API key in Settings → Downloads to browse CurseForge.')
+}
+
+async function requestFull<T>(endpoint: string): Promise<T> {
+  const res = await fetch(`${BASE}${endpoint}`, {
+    headers: { 'x-api-key': apiKey(), Accept: 'application/json', 'User-Agent': UA },
+  })
+  if (res.status === 403) {
+    throw new Error('CurseForge rejected the API key. Check it in Settings → Downloads.')
+  }
+  if (!res.ok) {
+    throw new Error(`CurseForge request failed (${res.status}).`)
+  }
+  return (await res.json()) as T
+}
+
+async function request<T>(endpoint: string): Promise<T> {
+  const json = await requestFull<{ data: T }>(endpoint)
+  return json.data
+}
+
+function mapFile(raw: any): CurseForgeFile {
+  return {
+    id: raw.id,
+    modId: raw.modId,
+    displayName: raw.displayName,
+    fileName: raw.fileName,
+    fileLength: raw.fileLength,
+    releaseType: raw.releaseType === 2 ? 'beta' : raw.releaseType === 3 ? 'alpha' : 'release',
+    gameVersions: raw.gameVersions ?? [],
+    fileDate: raw.fileDate,
+    downloadUrl: raw.downloadUrl ?? null,
+  }
+}
+
+function mapMod(raw: any): CurseForgeMod {
+  return {
+    id: raw.id,
+    name: raw.name,
+    slug: raw.slug,
+    summary: raw.summary ?? '',
+    downloadCount: raw.downloadCount ?? 0,
+    dateModified: raw.dateModified,
+    dateCreated: raw.dateCreated,
+    logo: raw.logo?.thumbnailUrl ?? raw.logo?.url,
+    screenshots: (raw.screenshots ?? []).map((s: any) => s.url).filter(Boolean),
+    categories: (raw.categories ?? []).map((c: any) => c.name),
+    authors: (raw.authors ?? []).map((a: any) => ({ name: a.name, url: a.url })),
+    latestFiles: (raw.latestFiles ?? []).map(mapFile),
+    allowModDistribution: raw.allowModDistribution,
+    classId: raw.classId,
+    links: raw.links
+      ? { websiteUrl: raw.links.websiteUrl, sourceUrl: raw.links.sourceUrl, wikiUrl: raw.links.wikiUrl }
+      : undefined,
+  }
+}
+
+export async function searchMods(params: {
+  kind: CfKind
+  query?: string
+  gameVersion?: string
+  loader?: string
+  categoryId?: number
+  sort?: keyof typeof SORTS
+  index?: number
+  pageSize?: number
+}): Promise<CurseForgeSearchResult> {
+  const query = new URLSearchParams()
+  query.set('gameId', String(GAME_ID))
+  query.set('classId', String(CLASS_IDS[params.kind]))
+  query.set('pageSize', String(params.pageSize ?? 20))
+  query.set('index', String(params.index ?? 0))
+  query.set('sortField', String(SORTS[params.sort ?? 'featured']))
+  query.set('sortOrder', 'desc')
+  if (params.query) query.set('searchFilter', params.query)
+  if (params.gameVersion) query.set('gameVersion', params.gameVersion)
+  if (params.loader && LOADER_IDS[params.loader]) query.set('modLoaderType', String(LOADER_IDS[params.loader]))
+  if (params.categoryId) query.set('categoryId', String(params.categoryId))
+
+  const envelope = await requestFull<{
+    data?: any[]
+    pagination?: { totalCount: number; index: number; pageSize: number }
+  }>(`/mods/search?${query.toString()}`)
+  const items = (envelope.data ?? []).map(mapMod)
+  const pagination = envelope.pagination ?? { totalCount: items.length, index: params.index ?? 0, pageSize: params.pageSize ?? 20 }
+  return {
+    items,
+    total: pagination.totalCount ?? items.length,
+    index: pagination.index ?? 0,
+    pageSize: pagination.pageSize ?? 20,
+  }
+}
+
+export async function getMod(modId: number): Promise<CurseForgeMod> {
+  return mapMod(await request<any>(`/mods/${modId}`))
+}
+
+export async function getModDescription(modId: number): Promise<string> {
+  const html = await request<string>(`/mods/${modId}/description`)
+  return typeof html === 'string' ? html : ''
+}
+
+export async function getModFiles(
+  modId: number,
+  opts: { gameVersion?: string; loader?: string } = {},
+): Promise<CurseForgeFile[]> {
+  const query = new URLSearchParams({ pageSize: '50' })
+  if (opts.gameVersion) query.set('gameVersion', opts.gameVersion)
+  if (opts.loader && LOADER_IDS[opts.loader]) query.set('modLoaderType', String(LOADER_IDS[opts.loader]))
+  const files = await request<any[]>(`/mods/${modId}/files?${query.toString()}`)
+  return files.map(mapFile)
+}
+
+export async function getFile(modId: number, fileId: number): Promise<CurseForgeFile> {
+  return mapFile(await request<any>(`/mods/${modId}/files/${fileId}`))
+}
+
+export async function fileDownloadUrl(modId: number, file: CurseForgeFile): Promise<string> {
+  if (file.downloadUrl) return file.downloadUrl
+  const url = await request<string | null>(`/mods/${modId}/files/${file.id}/download-url`)
+  if (!url) {
+    throw new Error('The author disabled third-party downloads for this file — download it from curseforge.com.')
+  }
+  return url
+}
+
+export async function getCategories(kind: CfKind): Promise<CurseForgeCategory[]> {
+  const categories = await request<any[]>(`/categories?gameId=${GAME_ID}&classId=${CLASS_IDS[kind]}`)
+  return categories.map((c) => ({ id: c.id, name: c.name, slug: c.slug, iconUrl: c.iconUrl }))
+}
+
+let versionCache: { at: number; list: string[] } | null = null
+
+export async function getGameVersions(): Promise<string[]> {
+  if (versionCache && Date.now() - versionCache.at < 30 * 60 * 1000) return versionCache.list
+  const versions = await request<any[]>(`/minecraft/version`)
+  const list = versions
+    .map((v) => v.versionString as string)
+    .filter((v) => /^\d+\.\d+(\.\d+)?$/.test(v))
+    .sort((a, b) => {
+      const pa = a.split('.').map(Number)
+      const pb = b.split('.').map(Number)
+      for (let i = 0; i < 3; i++) {
+        if ((pb[i] ?? 0) !== (pa[i] ?? 0)) return (pb[i] ?? 0) - (pa[i] ?? 0)
+      }
+      return 0
+    })
+  versionCache = { at: Date.now(), list }
+  return list
+}
+
+export function kindForClass(classId?: number): ContentKind {
+  switch (classId) {
+    case CLASS_IDS.resourcepack:
+      return 'resourcepack'
+    case CLASS_IDS.shader:
+      return 'shader'
+    case CLASS_IDS.datapack:
+      return 'datapack'
+    case CLASS_IDS.world:
+      return 'world'
+    default:
+      return 'mod'
+  }
+}
+
+export async function installCurseForgeContent(
+  instanceId: string,
+  mod: CurseForgeMod,
+  file: CurseForgeFile,
+  onProgress?: (progress: Progress) => void,
+): Promise<{ file: string; title: string; versionName: string; kind: ContentKind; size: number }> {
+  const kind = kindForClass(mod.classId)
+  const dir = contentDir(instanceId, kind)
+  fs.mkdirSync(dir, { recursive: true })
+  const dest = path.join(dir, file.fileName)
+
+  onProgress?.({ stage: `Downloading ${mod.name}`, detail: file.fileName, current: 0, total: 1 })
+  const url = await fileDownloadUrl(mod.id, file)
+  await downloadFile(url, dest, { skipExisting: false })
+  const size = fs.existsSync(dest) ? fs.statSync(dest).size : file.fileLength
+
+  addContent(instanceId, {
+    file: file.fileName,
+    projectId: String(mod.id),
+    versionId: String(file.id),
+    fileId: String(file.id),
+    title: mod.name,
+    versionName: file.displayName,
+    iconUrl: mod.logo,
+    author: mod.authors[0]?.name,
+    kind,
+    enabled: true,
+    installedAt: Date.now(),
+    size,
+    provider: 'curseforge',
+  })
+
+  onProgress?.({ stage: 'Installed', detail: mod.name, current: 1, total: 1 })
+  return { file: file.fileName, title: mod.name, versionName: file.displayName, kind, size }
+}
+
+type CfManifest = {
+  minecraft: { version: string; modLoaders: { id: string; primary: boolean }[] }
+  manifestType: string
+  manifestVersion: number
+  name: string
+  version: string
+  author: string
+  files: { projectID: number; fileID: number; required: boolean }[]
+  overrides: string
+}
+
+function parseLoaderId(id: string): { loader: string; version?: string } {
+  const [rawLoader, ...rest] = id.split('-')
+  const loader = rawLoader.toLowerCase()
+  const version = rest.join('-') || undefined
+  if (loader === 'forge' || loader === 'neoforge' || loader === 'fabric' || loader === 'quilt') {
+    return { loader, version }
+  }
+  return { loader: 'vanilla' }
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, run: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let cursor = 0
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+      while (cursor < items.length) {
+        const index = cursor++
+        out[index] = await run(items[index], index)
+      }
+    }),
+  )
+  return out
+}
+
+export type CfPackResult = {
+  mcVersion: string
+  loader: string
+  loaderVersion?: string
+  name: string
+  iconUrl?: string
+}
+
+/** Install a CurseForge modpack (.zip with manifest.json + overrides) into an existing instance. */
+export async function installCurseForgePack(
+  instanceId: string,
+  mod: CurseForgeMod,
+  file: CurseForgeFile,
+  onProgress: (progress: Progress) => void,
+): Promise<CfPackResult> {
+  const tmp = path.join(os.tmpdir(), `nebula-cf-${file.id}.zip`)
+  onProgress({ stage: 'Downloading modpack', detail: file.fileName, current: 0, total: 1 })
+  await downloadFile(await fileDownloadUrl(mod.id, file), tmp, { skipExisting: false })
+
+  const zip = new AdmZip(tmp)
+  const manifestEntry = zip.getEntry('manifest.json')
+  if (!manifestEntry) throw new Error('That file is not a valid CurseForge modpack (no manifest.json).')
+  const manifest = JSON.parse(manifestEntry.getData().toString('utf8')) as CfManifest
+
+  const target = gameDir(instanceId)
+  fs.mkdirSync(target, { recursive: true })
+
+  const overrideRoot = (manifest.overrides || 'overrides').replace(/\/$/, '')
+  onProgress({ stage: 'Extracting overrides', detail: overrideRoot, current: 0, total: 1 })
+  for (const entry of zip.getEntries()) {
+    if (entry.isDirectory) continue
+    const name = entry.entryName
+    if (!name.startsWith(`${overrideRoot}/`)) continue
+    const relative = name.slice(overrideRoot.length + 1)
+    const dest = path.join(target, relative)
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    fs.writeFileSync(dest, entry.getData())
+  }
+
+  const files = (manifest.files ?? []).filter((f) => f.required !== false)
+  let done = 0
+  onProgress({ stage: 'Downloading modpack files', detail: `${files.length} files`, current: 0, total: files.length })
+
+  await mapLimit(files, 4, async (entry) => {
+    try {
+      const [cfFile, innerMod] = await Promise.all([getFile(entry.projectID, entry.fileID), getMod(entry.projectID)])
+      const url = await fileDownloadUrl(entry.projectID, cfFile)
+      const dest = path.join(target, 'mods', cfFile.fileName)
+      fs.mkdirSync(path.dirname(dest), { recursive: true })
+      await downloadFile(url, dest, { skipExisting: true })
+      addContent(instanceId, {
+        file: cfFile.fileName,
+        projectId: String(innerMod.id),
+        versionId: String(cfFile.id),
+        fileId: String(cfFile.id),
+        title: innerMod.name,
+        versionName: cfFile.displayName,
+        iconUrl: innerMod.logo,
+        author: innerMod.authors[0]?.name,
+        kind: 'mod',
+        enabled: true,
+        installedAt: Date.now(),
+        size: cfFile.fileLength,
+        provider: 'curseforge',
+      })
+    } catch {
+      /* a single blocked file should not stop the whole pack */
+    }
+    done++
+    onProgress({ stage: 'Downloading modpack files', detail: `${done}/${files.length}`, current: done, total: files.length })
+  })
+
+  fs.rmSync(tmp, { force: true })
+
+  const primaryLoader = manifest.minecraft?.modLoaders?.find((l) => l.primary) ?? manifest.minecraft?.modLoaders?.[0]
+  const parsed = primaryLoader ? parseLoaderId(primaryLoader.id) : { loader: 'vanilla' as const }
+
+  onProgress({ stage: 'Pack files ready', detail: manifest.name, current: 1, total: 1 })
+
+  return {
+    mcVersion: manifest.minecraft?.version ?? '1.20.1',
+    loader: parsed.loader,
+    loaderVersion: parsed.version,
+    name: manifest.name || mod.name,
+    iconUrl: mod.logo,
+  }
+}

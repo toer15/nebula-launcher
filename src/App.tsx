@@ -1,0 +1,459 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Sidebar from './components/Sidebar'
+import TopBar from './components/TopBar'
+import Toasts, { type ToastItem } from './components/Toast'
+import JavaNotice from './components/JavaNotice'
+import CreateInstanceModal from './components/CreateInstanceModal'
+import Home from './pages/Home'
+import Versions from './pages/Versions'
+import Modrinth from './pages/Modrinth'
+import CurseForge from './pages/CurseForge'
+import CurseForgeDetail from './pages/CurseForgeDetail'
+import Skins from './pages/Skins'
+import Modpacks from './pages/Modpacks'
+import Instances from './pages/Instances'
+import InstanceDetail from './pages/InstanceDetail'
+import Mods from './pages/Mods'
+import Downloads from './pages/Downloads'
+import Accounts from './pages/Accounts'
+import SettingsPage from './pages/SettingsPage'
+import ProjectDetail from './pages/ProjectDetail'
+import VersionDetail from './pages/VersionDetail'
+import type {
+  Account,
+  AccountProfile,
+  CurseForgeKind,
+  DownloadItem,
+  Instance,
+  LauncherInfo,
+  Progress,
+  Settings,
+} from './types'
+
+export type Route =
+  | { name: 'home' }
+  | { name: 'versions' }
+  | {
+      name: 'modrinth'
+      kind: 'mod' | 'modpack' | 'resourcepack' | 'shader' | 'datapack'
+      targetInstanceId?: string
+    }
+  | { name: 'curseforge'; kind: CurseForgeKind }
+  | { name: 'curseforgeProject'; id: number; kind: CurseForgeKind }
+  | { name: 'skins' }
+  | { name: 'modpacks' }
+  | { name: 'instances' }
+  | { name: 'instance'; id: string }
+  | { name: 'version'; id: string }
+  | { name: 'mods'; instanceId?: string }
+  | { name: 'downloads' }
+  | { name: 'accounts'; add?: boolean }
+  | { name: 'settings'; section?: string }
+  | { name: 'project'; id: string; kind: string }
+
+export type LaunchState = {
+  running: boolean
+  logs: string[]
+  progress: Progress | null
+}
+
+export type AppContext = {
+  settings: Settings
+  info: LauncherInfo | null
+  instances: Instance[]
+  accounts: Account[]
+  activeAccount: Account | null
+  accountProfile: AccountProfile | null
+  downloads: DownloadItem[]
+  route: Route
+  navigate: (route: Route) => void
+  refresh: () => Promise<void>
+  refreshSettings: () => Promise<void>
+  refreshAccounts: () => Promise<void>
+  refreshProfile: (force?: boolean) => Promise<AccountProfile | null>
+  refreshInfo: () => Promise<void>
+  refreshDownloads: () => Promise<void>
+  notify: (message: string, kind?: 'info' | 'success' | 'error') => void
+  install: (instanceId: string) => Promise<void>
+  launch: (instanceId: string) => Promise<void>
+  stop: (instanceId: string) => Promise<void>
+  states: Record<string, LaunchState>
+  openCreate: (mcVersion?: string) => void
+  openProject: (id: string, kind: string) => void
+  createInstance: (input: {
+    name: string
+    mcVersion: string
+    loader: string
+    loaderVersion?: string
+    iconUrl?: string
+    install: boolean
+  }) => Promise<Instance | null>
+}
+
+const EMPTY_STATE: LaunchState = { running: false, logs: [], progress: null }
+
+const FALLBACK_SETTINGS: Settings = {
+  username: 'Player',
+  memoryMb: 4096,
+  jvmArgs: '',
+  javaPath: '',
+  keepLauncherOpen: true,
+  downloadConcurrency: 12,
+  showSnapshots: false,
+  gameWidth: 1280,
+  gameHeight: 720,
+  fullscreen: false,
+  microsoftClientId: '',
+  accent: 'violet',
+  theme: 'nebula',
+  reduceMotion: false,
+  curseforgeApiKey: '',
+}
+
+export default function App() {
+  const [route, setRoute] = useState<Route>({ name: 'home' })
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [info, setInfo] = useState<LauncherInfo | null>(null)
+  const [instances, setInstances] = useState<Instance[]>([])
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [activeAccount, setActiveAccount] = useState<Account | null>(null)
+  const [accountProfile, setAccountProfile] = useState<AccountProfile | null>(null)
+  const [downloads, setDownloads] = useState<DownloadItem[]>([])
+  const [toasts, setToasts] = useState<ToastItem[]>([])
+  const [states, setStates] = useState<Record<string, LaunchState>>({})
+  const [createOpen, setCreateOpen] = useState<{ mcVersion?: string } | null>(null)
+  const [query, setQuery] = useState('')
+  const routeRef = useRef(route)
+  routeRef.current = route
+
+  const notify = useCallback((message: string, kind: 'info' | 'success' | 'error' = 'info') => {
+    const id = Math.random().toString(36).slice(2)
+    setToasts((prev) => [...prev, { id, message, kind }])
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 5200)
+  }, [])
+
+  const refresh = useCallback(async () => {
+    const list = await window.nebula.instances.list()
+    setInstances(list)
+  }, [])
+
+  const refreshSettings = useCallback(async () => {
+    const next = await window.nebula.settings.get()
+    setSettings(next)
+  }, [])
+
+  const refreshAccounts = useCallback(async () => {
+    try {
+      const data = await window.nebula.accounts.list()
+      setAccounts(data.accounts)
+      setActiveAccount(data.accounts.find((a) => a.id === data.activeId) ?? null)
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  const refreshProfile = useCallback(async (force = false) => {
+    try {
+      const next = await window.nebula.accounts.profile(force)
+      setAccountProfile(next)
+      return next
+    } catch {
+      return null
+    }
+  }, [])
+
+  const refreshInfo = useCallback(async () => {
+    try {
+      setInfo(await window.nebula.info())
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  const refreshDownloads = useCallback(async () => {
+    try {
+      setDownloads(await window.nebula.downloads.list())
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  useEffect(() => {
+    ;(async () => {
+      await refreshSettings()
+      await refresh()
+      await refreshAccounts()
+      await refreshDownloads()
+      await refreshInfo()
+      await refreshProfile(false)
+    })()
+  }, [refresh, refreshSettings, refreshAccounts, refreshDownloads, refreshInfo, refreshProfile])
+
+  // Re-read the Minecraft profile when the selected account changes so the
+  // top-right avatar can never show the previous player's skin.
+  useEffect(() => {
+    if (!activeAccount?.id) return
+    void refreshProfile(true)
+  }, [activeAccount?.id, refreshProfile])
+
+  // Catch skins changed outside the launcher, and keep long sessions fresh.
+  useEffect(() => {
+    const onFocus = () => void refreshProfile(false)
+    window.addEventListener('focus', onFocus)
+    const timer = window.setInterval(() => void refreshProfile(false), 4 * 60 * 1000)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      window.clearInterval(timer)
+    }
+  }, [refreshProfile])
+
+  useEffect(() => {
+    const offDownloads = window.nebula.downloads.on((items) => setDownloads(items))
+    return () => {
+      offDownloads()
+    }
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = settings?.theme ?? 'nebula'
+    document.documentElement.dataset.accent = settings?.accent ?? 'violet'
+  }, [settings?.theme, settings?.accent])
+
+  useEffect(() => {
+    const offProgress = window.nebula.on.installProgress((payload) => {
+      setStates((prev) => ({
+        ...prev,
+        [payload.instanceId]: {
+          ...(prev[payload.instanceId] ?? EMPTY_STATE),
+          progress: {
+            stage: payload.stage,
+            detail: payload.detail,
+            current: payload.current,
+            total: payload.total,
+          },
+        },
+      }))
+    })
+
+    const offLog = window.nebula.on.launchLog((payload) => {
+      setStates((prev) => {
+        const current = prev[payload.instanceId] ?? EMPTY_STATE
+        const logs = [...current.logs, payload.line].slice(-400)
+        return { ...prev, [payload.instanceId]: { ...current, logs } }
+      })
+    })
+
+    const offExit = window.nebula.on.launchExit((payload) => {
+      setStates((prev) => ({
+        ...prev,
+        [payload.instanceId]: { ...(prev[payload.instanceId] ?? EMPTY_STATE), running: false },
+      }))
+      notify(`Minecraft closed${payload.code === 0 ? '' : ` (exit ${payload.code})`}`, payload.code === 0 ? 'success' : 'info')
+      refresh()
+    })
+
+    return () => {
+      offProgress()
+      offLog()
+      offExit()
+    }
+  }, [notify, refresh])
+
+  const navigate = useCallback((next: Route) => {
+    setRoute(next)
+    const scroller = document.querySelector('.content')
+    if (scroller) scroller.scrollTop = 0
+  }, [])
+
+  const install = useCallback(
+    async (instanceId: string) => {
+      setStates((prev) => ({
+        ...prev,
+        [instanceId]: { ...(prev[instanceId] ?? EMPTY_STATE), progress: { stage: 'Starting', current: 0, total: 1 } },
+      }))
+      try {
+        await window.nebula.install.start(instanceId)
+        notify('Installation complete', 'success')
+        await refresh()
+        await refreshDownloads()
+      } catch (err: any) {
+        notify(err?.message ?? 'Installation failed', 'error')
+        setStates((prev) => ({
+          ...prev,
+          [instanceId]: { ...(prev[instanceId] ?? EMPTY_STATE), progress: null },
+        }))
+        await refreshDownloads()
+      }
+    },
+    [notify, refresh, refreshDownloads],
+  )
+
+  const launch = useCallback(
+    async (instanceId: string) => {
+      try {
+        setStates((prev) => ({
+          ...prev,
+          [instanceId]: { ...(prev[instanceId] ?? EMPTY_STATE), running: true, logs: [] },
+        }))
+        await window.nebula.launch.start(instanceId)
+        notify('Launching Minecraft…', 'success')
+      } catch (err: any) {
+        notify(err?.message ?? 'Could not launch', 'error')
+        setStates((prev) => ({
+          ...prev,
+          [instanceId]: { ...(prev[instanceId] ?? EMPTY_STATE), running: false },
+        }))
+      }
+    },
+    [notify],
+  )
+
+  const stop = useCallback(async (instanceId: string) => {
+    await window.nebula.launch.stop(instanceId)
+    setStates((prev) => ({
+      ...prev,
+      [instanceId]: { ...(prev[instanceId] ?? EMPTY_STATE), running: false },
+    }))
+  }, [])
+
+  const createInstance = useCallback(
+    async (input: { name: string; mcVersion: string; loader: string; loaderVersion?: string; iconUrl?: string; install: boolean }) => {
+      try {
+        const instance = await window.nebula.instances.create({
+          name: input.name,
+          mcVersion: input.mcVersion,
+          loader: input.loader,
+          loaderVersion: input.loaderVersion,
+          iconUrl: input.iconUrl,
+        })
+        await refresh()
+        if (input.install) {
+          await install(instance.id)
+        }
+        notify(`Created ${instance.name}`, 'success')
+        return instance
+      } catch (err: any) {
+        notify(err?.message ?? 'Could not create instance', 'error')
+        return null
+      }
+    },
+    [install, notify, refresh],
+  )
+
+  const openCreate = useCallback((mcVersion?: string) => setCreateOpen({ mcVersion }), [])
+  const openProject = useCallback((id: string, kind: string) => navigate({ name: 'project', id, kind }), [navigate])
+
+  const ctx: AppContext = useMemo(
+    () => ({
+      settings: settings ?? FALLBACK_SETTINGS,
+      info,
+      instances,
+      accounts,
+      activeAccount,
+      accountProfile,
+      downloads,
+      route,
+      navigate,
+      refresh,
+      refreshSettings,
+      refreshAccounts,
+      refreshProfile,
+      refreshInfo,
+      refreshDownloads,
+      notify,
+      install,
+      launch,
+      stop,
+      states,
+      openCreate,
+      openProject,
+      createInstance,
+    }),
+    [
+      settings,
+      info,
+      instances,
+      accounts,
+      activeAccount,
+      accountProfile,
+      downloads,
+      route,
+      navigate,
+      refresh,
+      refreshSettings,
+      refreshAccounts,
+      refreshProfile,
+      refreshInfo,
+      refreshDownloads,
+      notify,
+      install,
+      launch,
+      stop,
+      states,
+      openCreate,
+      openProject,
+      createInstance,
+    ],
+  )
+
+  if (!settings) {
+    return (
+      <div className="app">
+        <div className="titlebar">
+          <div className="brandmark">
+            <span className="dot" />
+            Nebula Launcher
+          </div>
+        </div>
+        <div style={{ flex: 1, display: 'grid', placeItems: 'center' }}>
+          <div className="spinner" />
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className={`app${settings.reduceMotion ? ' reduce-motion' : ''}`}>
+      <div className="titlebar">
+        <div className="brandmark">
+          <span className="dot" />
+          Nebula Launcher
+        </div>
+        <div className="spacer" />
+      </div>
+
+      <div className="shell" style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        <Sidebar ctx={ctx} />
+        <main className="main" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <TopBar ctx={ctx} query={query} setQuery={setQuery} />
+          <div className="content">
+            <JavaNotice ctx={ctx} />
+            {route.name === 'home' && <Home ctx={ctx} />}
+            {route.name === 'versions' && <Versions ctx={ctx} query={query} />}
+            {route.name === 'modrinth' && (
+              <Modrinth ctx={ctx} kind={route.kind} query={query} targetInstanceId={route.targetInstanceId} />
+            )}
+            {route.name === 'curseforge' && <CurseForge ctx={ctx} kind={route.kind} query={query} />}
+            {route.name === 'curseforgeProject' && <CurseForgeDetail ctx={ctx} id={route.id} kind={route.kind} />}
+            {route.name === 'skins' && <Skins ctx={ctx} />}
+            {route.name === 'modpacks' && <Modpacks ctx={ctx} query={query} />}
+            {route.name === 'instances' && <Instances ctx={ctx} query={query} />}
+            {route.name === 'instance' && <InstanceDetail ctx={ctx} id={route.id} />}
+            {route.name === 'version' && <VersionDetail ctx={ctx} id={route.id} />}
+            {route.name === 'mods' && <Mods ctx={ctx} instanceId={route.instanceId} />}
+            {route.name === 'downloads' && <Downloads ctx={ctx} />}
+            {route.name === 'accounts' && <Accounts ctx={ctx} autoAdd={route.add} />}
+            {route.name === 'settings' && <SettingsPage ctx={ctx} initialSection={route.section} />}
+            {route.name === 'project' && <ProjectDetail ctx={ctx} id={route.id} kind={route.kind} />}
+          </div>
+        </main>
+      </div>
+
+      {createOpen && (
+        <CreateInstanceModal ctx={ctx} initialVersion={createOpen.mcVersion} onClose={() => setCreateOpen(null)} />
+      )}
+
+      <Toasts items={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
+    </div>
+  )
+}

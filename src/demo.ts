@@ -1,0 +1,1053 @@
+/**
+ * Browser preview bridge.
+ *
+ * The real launcher runs inside Electron and talks to the Node backend
+ * (Mojang downloads, Modrinth installs, Java launch). When the renderer is
+ * opened in a normal browser, `window.nebula` does not exist, so this module
+ * installs a demo implementation backed by the public Mojang / Modrinth APIs
+ * and in-memory state. It exists purely so the interface can be previewed.
+ */
+import type {
+  Account,
+  BackupSummary,
+  ConfigSummary,
+  DownloadItem,
+  InstalledContent,
+  Instance,
+  JavaRuntime,
+  LogSummary,
+  MinecraftVersion,
+  ScreenshotSummary,
+  Settings,
+  WorldSummary,
+} from './types'
+
+const listeners = {
+  progress: new Set<(p: any) => void>(),
+  log: new Set<(p: any) => void>(),
+  exit: new Set<(p: any) => void>(),
+  downloads: new Set<(p: any) => void>(),
+}
+
+const emit = {
+  progress: (p: any) => listeners.progress.forEach((fn) => fn(p)),
+  log: (p: any) => listeners.log.forEach((fn) => fn(p)),
+  exit: (p: any) => listeners.exit.forEach((fn) => fn(p)),
+}
+
+const SAMPLE_RELEASES = [
+  '1.21.4',
+  '1.21.3',
+  '1.21.2',
+  '1.21.1',
+  '1.21',
+  '1.20.6',
+  '1.20.5',
+  '1.20.4',
+  '1.20.3',
+  '1.20.2',
+  '1.20.1',
+  '1.20',
+  '1.19.4',
+  '1.19.3',
+  '1.19.2',
+  '1.19.1',
+  '1.19',
+  '1.18.2',
+  '1.18.1',
+  '1.18',
+  '1.17.1',
+  '1.17',
+  '1.16.5',
+  '1.16.4',
+  '1.15.2',
+  '1.14.4',
+  '1.13.2',
+  '1.12.2',
+  '1.11.2',
+  '1.10.2',
+  '1.9.4',
+  '1.8.9',
+  '1.7.10',
+  '1.6.4',
+]
+
+const SAMPLE_SNAPSHOTS = ['25w02a', '25w01a', '24w51a', '24w50a', '24w49a', '24w46a']
+
+function sampleVersions(): MinecraftVersion[] {
+  const base = Date.UTC(2024, 11, 3)
+  return [
+    ...SAMPLE_RELEASES.map((id, i) => ({
+      id,
+      type: 'release' as const,
+      url: '',
+      releaseTime: new Date(base - i * 47 * 86400000).toISOString(),
+      time: new Date(base - i * 47 * 86400000).toISOString(),
+    })),
+    ...SAMPLE_SNAPSHOTS.map((id, i) => ({
+      id,
+      type: 'snapshot' as const,
+      url: '',
+      releaseTime: new Date(base - i * 7 * 86400000).toISOString(),
+      time: new Date(base - i * 7 * 86400000).toISOString(),
+    })),
+  ]
+}
+
+const now = Date.now()
+const demoInstances: Instance[] = [
+  {
+    id: 'demo-vanilla',
+    name: 'Vanilla 1.21.4',
+    mcVersion: '1.21.4',
+    loader: 'vanilla',
+    versionId: '1.21.4',
+    createdAt: now - 86400000 * 12,
+    lastPlayed: now - 3600000 * 3,
+    playTimeMs: 1000 * 60 * 60 * 9 + 1000 * 60 * 24,
+    installed: true,
+    memoryMb: 4096,
+    jvmArgs: '',
+  },
+  {
+    id: 'demo-fabric',
+    name: 'Sodium Performance',
+    mcVersion: '1.21.1',
+    loader: 'fabric',
+    loaderVersion: '0.16.9',
+    versionId: 'fabric-loader-0.16.9-1.21.1',
+    createdAt: now - 86400000 * 9,
+    lastPlayed: now - 86400000,
+    playTimeMs: 1000 * 60 * 60 * 26,
+    installed: true,
+    memoryMb: 6144,
+    jvmArgs: '-XX:+UseG1GC',
+  },
+  {
+    id: 'demo-atm10',
+    name: 'All The Mods 10',
+    mcVersion: '1.21.1',
+    loader: 'neoforge',
+    loaderVersion: '21.1.80',
+    versionId: 'neoforge-21.1.80',
+    createdAt: now - 86400000 * 6,
+    lastPlayed: now - 86400000 * 2,
+    playTimeMs: 1000 * 60 * 60 * 41,
+    installed: true,
+    memoryMb: 8192,
+    jvmArgs: '',
+    modpack: { projectId: 'demo', versionId: 'demo', title: 'All The Mods 10' },
+  },
+  {
+    id: 'demo-skyblock',
+    name: 'Skyblock Adventure',
+    mcVersion: '1.20.1',
+    loader: 'forge',
+    loaderVersion: '47.3.0',
+    versionId: '1.20.1-forge-47.3.0',
+    createdAt: now - 86400000 * 4,
+    lastPlayed: now - 86400000 * 3,
+    playTimeMs: 1000 * 60 * 60 * 12,
+    installed: false,
+    memoryMb: 4096,
+    jvmArgs: '',
+  },
+]
+
+const demoContent: Record<string, InstalledContent[]> = {
+  'demo-fabric': [
+    { file: 'sodium-fabric-0.6.13.jar', projectId: 'AANobbMI', versionId: 'v1', title: 'Sodium', versionName: '0.6.13', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'iris-fabric-1.8.8.jar', projectId: 'YL57xq9U', versionId: 'v1', title: 'Iris Shaders', versionName: '1.8.8', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'lithium-fabric-0.14.3.jar', projectId: 'gvQqBUqZ', versionId: 'v1', title: 'Lithium', versionName: '0.14.3', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'indium-1.0.36.jar', projectId: 'nRr6r5z2', versionId: 'v1', title: 'Indium', versionName: '1.0.36', kind: 'mod', enabled: false, installedAt: now },
+    { file: 'BareBones.zip', projectId: 'demo-rp', versionId: 'v1', title: 'Bare Bones', versionName: '1.21', kind: 'resourcepack', enabled: true, installedAt: now },
+    { file: 'ComplementaryReimagined.zip', projectId: 'demo-sh', versionId: 'v1', title: 'Complementary Reimagined', versionName: 'r5.3', kind: 'shader', enabled: true, installedAt: now },
+  ],
+  'demo-atm10': [
+    { file: 'jei-1.21.1.jar', projectId: 'demo-jei', versionId: 'v1', title: 'Just Enough Items', versionName: '19.21.0', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'create-1.21.1.jar', projectId: 'demo-create', versionId: 'v1', title: 'Create', versionName: '6.0.4', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'appleskin-1.21.1.jar', projectId: 'demo-apple', versionId: 'v1', title: 'AppleSkin', versionName: '3.0.6', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'xaeros-minimap.jar', projectId: 'demo-xaero', versionId: 'v1', title: "Xaero's Minimap", versionName: '24.6.1', kind: 'mod', enabled: true, installedAt: now },
+    { file: 'journeymap.jar', projectId: 'demo-journey', versionId: 'v1', title: 'JourneyMap', versionName: '6.0.0', kind: 'mod', enabled: false, installedAt: now },
+  ],
+  'demo-vanilla': [],
+  'demo-skyblock': [],
+}
+
+let demoWorlds: WorldSummary[] = [
+  {
+    folder: 'New World',
+    name: 'New World',
+    gamemode: 'Survival',
+    difficulty: 'Normal',
+    lastPlayed: now - 1000 * 60 * 60 * 20,
+    sizeBytes: 148_000_000,
+    version: '1.21.4',
+    datapacks: [],
+  },
+  {
+    folder: 'Skyblock',
+    name: 'Skyblock Island',
+    gamemode: 'Survival',
+    difficulty: 'Hard',
+    hardcore: true,
+    lastPlayed: now - 1000 * 60 * 60 * 24 * 6,
+    sizeBytes: 62_000_000,
+    version: '1.20.1',
+    datapacks: ['vanilla-tweaks.zip'],
+  },
+]
+
+let demoBackups: BackupSummary[] = [
+  {
+    id: 'backup-demo-1',
+    name: 'Before Sodium update',
+    createdAt: now - 1000 * 60 * 60 * 30,
+    sizeBytes: 182_000_000,
+    kind: 'manual',
+    includes: ['Worlds', 'Configs', 'Mods'],
+  },
+  {
+    id: 'backup-demo-2',
+    name: 'World · New World',
+    createdAt: now - 1000 * 60 * 60 * 24 * 3,
+    sizeBytes: 141_000_000,
+    kind: 'world',
+    includes: ['New World'],
+  },
+]
+
+let demoShots: ScreenshotSummary[] = [
+  {
+    name: '2026-11-24_18.42.11.png',
+    path: 'screenshots/2026-11-24_18.42.11.png',
+    url: 'https://picsum.photos/seed/nebula-launcher/640/360',
+    sizeBytes: 1_240_000,
+    modified: now - 1000 * 60 * 60 * 8,
+  },
+  {
+    name: '2026-11-20_21.05.44.png',
+    path: 'screenshots/2026-11-20_21.05.44.png',
+    url: 'https://picsum.photos/seed/nebula-sunset/640/360',
+    sizeBytes: 980_000,
+    modified: now - 1000 * 60 * 60 * 24 * 5,
+  },
+]
+
+let demoConfigFiles: Record<string, string> = {
+  'options.txt': 'version:3955\nrenderDistance:12\ngraphicsMode:1\nguiScale:3\nlanguage:en_us\nfullscreen:false\nmaxFps:120\n',
+  'config/sodium-options.json': '{\n  "quality": {\n    "graphics_quality": "HIGH",\n    "weather_quality": "FANCY",\n    "enable_vignette": true\n  },\n  "performance": {\n    "use_compact_vertex_format": true,\n    "chunk_builder_threads": 4\n  }\n}\n',
+}
+
+let demoLogs: LogSummary[] = [
+  { name: 'latest.log', path: 'logs/latest.log', kind: 'log', sizeBytes: 184_000, modified: now - 1000 * 60 * 30 },
+  { name: 'crash-2026-11-22.txt', path: 'crash-reports/crash-2026-11-22.txt', kind: 'crash', sizeBytes: 42_000, modified: now - 1000 * 60 * 60 * 24 * 2 },
+]
+
+const demoLogBodies: Record<string, string> = {
+  'latest.log':
+    '[18:42:10] [main/INFO]: Loading Minecraft 1.21.4 with Fabric Loader 0.16.9\n[18:42:10] [main/INFO]: Loading 34 mods:\n[18:42:10] [main/INFO]: - sodium 0.6.13\n[18:42:11] [main/INFO]: - iris 1.8.8\n[18:42:14] [Render thread/INFO]: OpenGL 4.6.0 NVIDIA 566.14\n[18:42:15] [Render thread/INFO]: Backend library: LWJGL 3.3.3+5\n[18:42:18] [Render thread/INFO]: Sound engine started\n[18:43:02] [Render thread/INFO]: Loaded 1421 advancements\n',
+  'crash-2026-11-22.txt':
+    '---- Minecraft Crash Report ----\nTime: 2026-11-22 21:14:03\nDescription: Rendering overlay\n\njava.lang.OutOfMemoryError: Java heap space\n\tat net.minecraft.client.renderer.chunk.RenderChunk.rebuild(RenderChunk.java:211)\n\n-- JVM --\nJava 21.0.5, 4096 MB allocated. Raise the instance memory in Instance Settings.\n',
+}
+
+let demoJavaRuntimes: JavaRuntime[] = []
+const demoJavaListeners = new Set<(payload: any) => void>()
+
+let demoSettings: Settings = {
+  username: 'Tommy',
+  memoryMb: 4096,
+  jvmArgs: '',
+  javaPath: '',
+  keepLauncherOpen: true,
+  downloadConcurrency: 12,
+  showSnapshots: false,
+  gameWidth: 1280,
+  gameHeight: 720,
+  fullscreen: false,
+  microsoftClientId: '',
+  accent: 'violet',
+  theme: 'nebula',
+  reduceMotion: false,
+  curseforgeApiKey: '',
+}
+
+let demoFavourites: any[] = []
+
+let demoAccounts: (Account & { active?: boolean })[] = [
+  {
+    id: 'demo-offline',
+    username: 'Tommy',
+    uuid: '00000000-0000-0000-0000-000000000001',
+    type: 'offline',
+    addedAt: now - 86400000 * 20,
+    active: true,
+  },
+  {
+    id: 'demo-microsoft',
+    username: 'Notch',
+    uuid: '069a79f4-44e9-4726-a5be-fca90e38aaf5',
+    type: 'microsoft',
+    addedAt: now - 86400000 * 34,
+    lastUsed: now - 86400000 * 4,
+    email: 'notch@example.com',
+    emailVerified: true,
+    skinUrl: 'https://crafatar.com/skins/069a79f444e94726a5befca90e38aaf5',
+    skinModel: 'classic',
+    active: false,
+  },
+]
+
+let demoDownloads: DownloadItem[] = [
+  {
+    id: 'demo-dl-1',
+    kind: 'install',
+    title: 'Installing Vanilla 1.21.4',
+    detail: '1.21.4',
+    stage: 'Downloading assets',
+    current: 412,
+    total: 640,
+    progress: 0.64,
+    status: 'active',
+    startedAt: Date.now() - 42000,
+  },
+  {
+    id: 'demo-dl-2',
+    kind: 'content',
+    title: 'Installing Sodium',
+    detail: 'Sodium Performance · sodium-fabric-0.6.13.jar',
+    stage: 'Complete',
+    current: 1,
+    total: 1,
+    progress: 1,
+    status: 'done',
+    startedAt: Date.now() - 900000,
+    endedAt: Date.now() - 880000,
+  },
+  {
+    id: 'demo-dl-3',
+    kind: 'java',
+    title: 'Java 21 runtime',
+    detail: 'Managed runtime',
+    stage: 'Complete',
+    current: 1,
+    total: 1,
+    progress: 1,
+    status: 'done',
+    startedAt: Date.now() - 3600000,
+    endedAt: Date.now() - 3500000,
+  },
+]
+
+const DEMO_SKIN_UUIDS = [
+  ['Notch', '069a79f444e94726a5befca90e38aaf5'],
+  ['jeb_', '853c80ef3c3749fdaa49938b674adae6'],
+  ['Dinnerbone', '61699b2ed3274a019f1e0ea8c3f06bc6'],
+  ['Grumm', 'a92724b0c1b8a4cfb3d9d6bd4e1b0d1b'],
+]
+
+const demoSkins = DEMO_SKIN_UUIDS.map(([name, uuid]) => ({
+  id: uuid,
+  name,
+  model: 'classic' as const,
+  textureUrl: `https://crafatar.com/skins/${uuid}`,
+  provider: 'player' as const,
+  uploader: name,
+}))
+
+function searchSample(query: string, type: string) {
+  const catalog = [
+    { project_id: 'AANobbMI', slug: 'sodium', title: 'Sodium', description: 'A modern rendering engine for Minecraft which greatly improves frame rates and micro-stutter, while fixing many graphical issues.', author: 'jellysquid3', downloads: 57800000, categories: ['optimization'], project_type: 'mod', versions: ['1.21.4', '1.21.1'] },
+    { project_id: 'YL57xq9U', slug: 'iris', title: 'Iris Shaders', description: 'A modern shaders mod compatible with OptiFine shaderpacks.', author: 'coderbot', downloads: 48200000, categories: ['shaders'], project_type: 'mod', versions: ['1.21.4', '1.21.1'] },
+    { project_id: 'gvQqBUqZ', slug: 'lithium', title: 'Lithium', description: 'No-compromises game logic optimization mod. Improves tick times, chunk loading and more.', author: 'jellysquid3', downloads: 37100000, categories: ['optimization'], project_type: 'mod', versions: ['1.21.4'] },
+    { project_id: 'nRr6r5z2', slug: 'indium', title: 'Indium', description: 'Sodium addon providing support for the Fabric Rendering API.', author: 'comp500', downloads: 18300000, categories: ['optimization'], project_type: 'mod', versions: ['1.21.1'] },
+    { project_id: 'demo-atm10', slug: 'all-the-mods-10', title: 'All The Mods 10', description: 'The ultimate kitchen sink modpack with 400+ mods, featuring tech, magic and exploration.', author: 'ATMTeam', downloads: 3240000, categories: ['adventure', 'technology'], project_type: 'modpack', versions: ['1.21.1'] },
+    { project_id: 'demo-atm9', slug: 'all-the-mods-9', title: 'All The Mods 9', description: 'The biggest and best All The Mods yet, bringing together the most popular mods in one incredible pack.', author: 'ATMTeam', downloads: 12400000, categories: ['adventure', 'technology'], project_type: 'modpack', versions: ['1.20.1'] },
+    { project_id: 'demo-skyfactory', slug: 'skyfactory-4', title: 'SkyFactory 4', description: 'Build, automate, thrive. A skyblock pack with a progression tree and hundreds of mods.', author: 'Darkosto', downloads: 19800000, categories: ['skyblock'], project_type: 'modpack', versions: ['1.12.2'] },
+    { project_id: 'demo-barebones', slug: 'bare-bones', title: 'Bare Bones', description: 'A clean, cartoony resource pack inspired by Minecraft promotional art.', author: 'RobotPants', downloads: 8600000, categories: ['16x'], project_type: 'resourcepack', versions: ['1.21'] },
+    { project_id: 'demo-complementary', slug: 'complementary-reimagined', title: 'Complementary Reimagined', description: 'A vibrant, performance-friendly shaderpack with beautiful lighting.', author: 'EminGT', downloads: 22100000, categories: ['shaders'], project_type: 'shader', versions: ['1.21'] },
+  ]
+  const q = query.toLowerCase()
+  const filtered = catalog.filter(
+    (item) =>
+      item.project_type === type &&
+      (!q ||
+        item.title.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.author.toLowerCase().includes(q)),
+  )
+  return {
+    hits: filtered.map((item) => ({ ...item, icon_url: null, follows: 1200, client_side: 'required', server_side: 'optional', color: null })),
+    total_hits: filtered.length,
+    offset: 0,
+    limit: 20,
+  }
+}
+
+const modrinthVersionsSample = (projectId: string) => [
+  {
+    id: `${projectId}-latest`,
+    project_id: projectId,
+    name: 'Release build',
+    version_number: '1.0.0',
+    version_type: 'release' as const,
+    game_versions: ['1.21.4', '1.21.1', '1.20.1'],
+    loaders: ['fabric', 'neoforge', 'forge'],
+    date_published: new Date(Date.now() - 86400000 * 9).toISOString(),
+    downloads: 120000,
+    files: [
+      {
+        url: '',
+        filename: `${projectId}-1.0.0.jar`,
+        size: 1200000,
+        primary: true,
+        hashes: {},
+      },
+    ],
+    dependencies: [],
+  },
+]
+
+function simulateInstall(instanceId: string, label: string) {
+  const stages = [
+    'Resolving version',
+    'Downloading client',
+    'Downloading libraries',
+    'Downloading assets',
+    'Installing loader',
+    'Done',
+  ]
+  let i = 0
+  const tick = () => {
+    if (i >= stages.length) return
+    const stage = stages[i]
+    emit.progress({
+      instanceId,
+      stage,
+      detail: label,
+      current: i + 1,
+      total: stages.length,
+      at: Date.now(),
+    })
+    i++
+    setTimeout(tick, 900)
+  }
+  tick()
+}
+
+export function installDemoBridge() {
+  if (typeof window === 'undefined' || window.nebula) return
+
+  const api = {
+    info: async () => ({
+      appVersion: '1.1.0-demo',
+      platform: 'browser',
+      userData: 'Preview mode — run `npm run dev` for the real launcher',
+      totalInstances: demoInstances.length,
+      javaRuntimes: demoJavaRuntimes,
+      hasJava: demoJavaRuntimes.length > 0,
+    }),
+    settings: {
+      get: async () => demoSettings,
+      set: async (patch: Partial<Settings>) => {
+        demoSettings = { ...demoSettings, ...patch }
+        return demoSettings
+      },
+    },
+    versions: {
+      list: async (): Promise<{ latest: { release: string; snapshot: string }; versions: MinecraftVersion[]; installed: string[] }> => {
+        try {
+          const res = await fetch('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json')
+          if (res.ok) {
+            const data = await res.json()
+            return {
+              latest: data.latest,
+              versions: data.versions,
+              installed: demoInstances.filter((i) => i.installed).map((i) => i.mcVersion),
+            }
+          }
+        } catch {
+          /* offline: use samples */
+        }
+        return {
+          latest: { release: SAMPLE_RELEASES[0], snapshot: SAMPLE_SNAPSHOTS[0] },
+          versions: sampleVersions(),
+          installed: demoInstances.filter((i) => i.installed).map((i) => i.mcVersion),
+        }
+      },
+      loaders: async (loader: string) => {
+        try {
+          if (loader === 'fabric') {
+            const res = await fetch('https://meta.fabricmc.net/v2/versions/loader')
+            if (res.ok) {
+              const data = await res.json()
+              return data.slice(0, 12).map((row: any) => ({ version: row.version, stable: Boolean(row.stable) }))
+            }
+          }
+        } catch {
+          /* ignore */
+        }
+        return loader === 'vanilla' ? [] : [{ version: 'loader-latest', stable: true }]
+      },
+      resolveVersion: async (mcVersion: string, loader: string, loaderVersion?: string) => ({
+        versionId: mcVersion,
+        loaderVersion,
+      }),
+      details: async (id: string) => ({
+        id,
+        type: /^\d+w\d+[a-z]$/.test(id) ? 'snapshot' : 'release',
+        releaseTime: new Date(now - 1000 * 60 * 60 * 24 * 120).toISOString(),
+        javaVersion: { component: 'java-runtime-gamma', majorVersion: 21 },
+        mainClass: 'net.minecraft.client.main.Main',
+        assetIndex: { id: '17', totalSize: 640_000_000 },
+        libraries: 88,
+        clientSize: 26_000_000,
+        serverSize: 51_000_000,
+        totalSize: 740_000_000,
+        minimumLauncherVersion: 21,
+        complianceLevel: 1,
+        summary: `Minecraft ${id} ships in the official Mojang manifest. Nebula reads its libraries, assets and Java requirement directly from the version metadata and installs it into an isolated game folder.`,
+        facts: [
+          { label: 'Release', value: 'Preview data' },
+          { label: 'Java', value: 'Java 21' },
+          { label: 'Type', value: 'Release' },
+        ],
+      }),
+    },
+    instances: {
+      list: async () => demoInstances,
+      get: async (id: string) => demoInstances.find((i) => i.id === id) ?? null,
+      create: async (input: any) => {
+        const instance: Instance = {
+          id: `demo-${Math.random().toString(36).slice(2, 8)}`,
+          name: input.name,
+          mcVersion: input.mcVersion,
+          loader: input.loader ?? 'vanilla',
+          loaderVersion: input.loaderVersion,
+          versionId: input.mcVersion,
+          createdAt: Date.now(),
+          playTimeMs: 0,
+          installed: false,
+          memoryMb: demoSettings.memoryMb,
+          jvmArgs: '',
+        }
+        demoInstances.unshift(instance)
+        demoContent[instance.id] = []
+        return instance
+      },
+      update: async (id: string, patch: Partial<Instance>) => {
+        const index = demoInstances.findIndex((i) => i.id === id)
+        if (index === -1) return null
+        demoInstances[index] = { ...demoInstances[index], ...patch }
+        return demoInstances[index]
+      },
+      remove: async (id: string) => {
+        const index = demoInstances.findIndex((i) => i.id === id)
+        if (index !== -1) demoInstances.splice(index, 1)
+        return index !== -1
+      },
+      openFolder: async () => true,
+      duplicate: async (id: string) => {
+        const source = demoInstances.find((i) => i.id === id)
+        if (!source) return null
+        const copy: Instance = { ...source, id: `demo-${Math.random().toString(36).slice(2, 8)}`, name: `${source.name} copy`, createdAt: Date.now(), installed: false, lastPlayed: undefined, playTimeMs: 0 }
+        demoInstances.unshift(copy)
+        demoContent[copy.id] = (demoContent[id] ?? []).map((entry) => ({ ...entry }))
+        return copy
+      },
+      export: async () => 'C:/Users/demo/nebula-instance.zip',
+      stats: async (id: string) => {
+        const instance = demoInstances.find((i) => i.id === id)
+        const list = demoContent[id] ?? []
+        return {
+          mods: list.filter((entry) => entry.kind === 'mod').length,
+          resourcePacks: list.filter((entry) => entry.kind === 'resourcepack').length,
+          shaders: list.filter((entry) => entry.kind === 'shader').length,
+          datapacks: list.filter((entry) => entry.kind === 'datapack').length,
+          worlds: demoWorlds.length,
+          screenshots: demoShots.length,
+          backups: demoBackups.length,
+          diskBytes: 1_420_000_000,
+          lastPlayed: instance?.lastPlayed,
+          playTimeMs: instance?.playTimeMs ?? 0,
+        }
+      },
+      changeLoader: async (id: string, patch: Partial<Instance>) => {
+        const index = demoInstances.findIndex((i) => i.id === id)
+        if (index === -1) return null
+        demoInstances[index] = { ...demoInstances[index], ...patch, installed: false }
+        return demoInstances[index]
+      },
+    },
+    install: {
+      start: async (instanceId: string) => {
+        const instance = demoInstances.find((i) => i.id === instanceId)
+        simulateInstall(instanceId, instance ? `${instance.mcVersion}${instance.loader !== 'vanilla' ? ` · ${instance.loader}` : ''}` : '')
+        setTimeout(() => {
+          const target = demoInstances.find((i) => i.id === instanceId)
+          if (target) target.installed = true
+        }, 5400)
+        return instance ?? null
+      },
+      cancel: async () => true,
+    },
+    launch: {
+      start: async (instanceId: string) => {
+        const instance = demoInstances.find((i) => i.id === instanceId)
+        const lines = [
+          `[launcher] Using Java 21.0.5 (managed)`,
+          `[launcher] Launching ${instance?.versionId ?? instanceId}`,
+          '[Init] Setting user: ' + demoSettings.username,
+          '[LWJGL] Version: 3.3.3+5',
+          '[Render thread] OpenGL 4.6.0',
+          '[Minecraft] Loading terrain…',
+          '[Minecraft] Sound engine started',
+        ]
+        lines.forEach((line, i) =>
+          setTimeout(() => emit.log({ instanceId, line, at: Date.now() }), 260 * i),
+        )
+        return { ok: true }
+      },
+      stop: async (instanceId: string) => {
+        emit.exit({ instanceId, code: 0, sessionMs: 120000 })
+        return true
+      },
+    },
+    java: {
+      list: async () => demoJavaRuntimes,
+      download: async (major: number) => {
+        const steps = [12, 34, 58, 82, 96, 100]
+        for (const percent of steps) {
+          const detail = percent < 58 ? `Downloading Java ${major} runtime…` : percent < 90 ? 'Extracting Java runtime…' : 'Verifying Java runtime…'
+          demoJavaListeners.forEach((listener) => listener({ major, percent, detail }))
+          await new Promise((resolve) => setTimeout(resolve, 320))
+        }
+        const runtime: JavaRuntime = {
+          path: `C:/Users/demo/AppData/Nebula Launcher/java/jre-${major}/bin/java.exe`,
+          major,
+          version: `${major}.0.5`,
+          source: 'managed',
+        }
+        demoJavaRuntimes = [runtime]
+        demoJavaListeners.forEach((listener) => listener({ major, percent: 100, detail: 'Java ready' }))
+        return runtime
+      },
+      onProgress: (cb: (payload: any) => void) => {
+        demoJavaListeners.add(cb)
+        return () => demoJavaListeners.delete(cb)
+      },
+    },
+    modrinth: {
+      search: async (params: any) => {
+        const facets: string[][] = []
+        if (params.type) facets.push([`project_type:${params.type}`])
+        if (params.mcVersion) facets.push([`versions:${params.mcVersion}`])
+        if (params.loader) facets.push([`categories:${params.loader}`])
+        try {
+          const url = new URL('https://api.modrinth.com/v2/search')
+          url.searchParams.set('query', params.query ?? '')
+          url.searchParams.set('limit', String(params.limit ?? 20))
+          url.searchParams.set('offset', String(params.offset ?? 0))
+          url.searchParams.set('index', params.sort ?? 'relevance')
+          if (facets.length) url.searchParams.set('facets', JSON.stringify(facets))
+          const res = await fetch(url.toString())
+          if (res.ok) return await res.json()
+        } catch {
+          /* offline */
+        }
+        return searchSample(params.query ?? '', params.type ?? 'mod')
+      },
+      project: async (id: string) => {
+        try {
+          const res = await fetch(`https://api.modrinth.com/v2/project/${id}`)
+          if (res.ok) return await res.json()
+        } catch {
+          /* offline */
+        }
+        const hit = searchSample('', 'modpack').hits[0]
+        return {
+          id,
+          slug: id,
+          title: hit?.title ?? 'Demo project',
+          description: hit?.description ?? 'Preview data',
+          body: 'This is preview mode. Run the desktop launcher to browse real Modrinth projects.',
+          icon_url: null,
+          downloads: hit?.downloads ?? 0,
+          followers: 0,
+          categories: ['adventure'],
+          client_side: 'required',
+          server_side: 'optional',
+          project_type: 'modpack',
+          gallery: [],
+          published: new Date().toISOString(),
+          updated: new Date().toISOString(),
+          license: { id: 'MIT', name: 'MIT' },
+        }
+      },
+      versions: async (id: string) => {
+        try {
+          const res = await fetch(`https://api.modrinth.com/v2/project/${id}/version`)
+          if (res.ok) return await res.json()
+        } catch {
+          /* offline */
+        }
+        return modrinthVersionsSample(id)
+      },
+      tags: async () => ({ categories: [], loaders: [], game_versions: [] }),
+      featured: async () => {
+        try {
+          const fetchType = async (type: string) => {
+            const res = await fetch(
+              `https://api.modrinth.com/v2/search?limit=8&index=downloads&facets=${encodeURIComponent(
+                JSON.stringify([[`project_type:${type}`]]),
+              )}`,
+            )
+            if (!res.ok) throw new Error('offline')
+            return (await res.json()).hits
+          }
+          const [modpacks, mods, resourcepacks, shaders] = await Promise.all([
+            fetchType('modpack'),
+            fetchType('mod'),
+            fetchType('resourcepack'),
+            fetchType('shader'),
+          ])
+          return { modpacks, mods, resourcepacks, shaders }
+        } catch {
+          return {
+            modpacks: searchSample('', 'modpack').hits,
+            mods: searchSample('', 'mod').hits,
+            resourcepacks: searchSample('', 'resourcepack').hits,
+            shaders: searchSample('', 'shader').hits,
+          }
+        }
+      },
+    },
+    content: {
+      list: async (instanceId: string) => demoContent[instanceId] ?? [],
+      install: async (instanceId: string, projectId: string, versionId: string) => {
+        const entry: InstalledContent = {
+          file: `${projectId}-${Date.now()}.jar`,
+          projectId,
+          versionId,
+          title: 'Installed project',
+          versionName: '1.0.0',
+          kind: 'mod',
+          enabled: true,
+          installedAt: Date.now(),
+        }
+        demoContent[instanceId] = [...(demoContent[instanceId] ?? []), entry]
+        return entry
+      },
+      toggle: async (instanceId: string, file: string) => {
+        const list = demoContent[instanceId] ?? []
+        const entry = list.find((c) => c.file === file)
+        if (!entry) return false
+        entry.enabled = !entry.enabled
+        return entry.enabled
+      },
+      remove: async (instanceId: string, file: string) => {
+        demoContent[instanceId] = (demoContent[instanceId] ?? []).filter((c) => c.file !== file)
+        return true
+      },
+      update: async () => {
+        throw new Error('Updates run in the desktop app.')
+      },
+      checkUpdates: async () => [],
+      openFolder: async () => true,
+      importFile: async () => [],
+    },
+    curseforge: {
+      status: async () => ({
+        configured: false,
+        message: 'CurseForge browsing and installs run in the desktop app, where the API key is stored.',
+      }),
+      search: async () => {
+        throw new Error('CurseForge browsing runs in the desktop app.')
+      },
+      mod: async () => {
+        throw new Error('CurseForge browsing runs in the desktop app.')
+      },
+      description: async () => '',
+      files: async () => [],
+      categories: async () => [],
+      versions: async () => [],
+      install: async () => {
+        throw new Error('CurseForge installs run in the desktop app.')
+      },
+      installPack: async () => {
+        throw new Error('CurseForge installs run in the desktop app.')
+      },
+    },
+    skins: {
+      browse: async (opts: any) => {
+        try {
+          const url = new URL('https://api.mineskin.org/v2/skins')
+          url.searchParams.set('size', String(opts?.size ?? 24))
+          if (opts?.cursor) url.searchParams.set('after', opts.cursor)
+          const res = await fetch(url.toString())
+          if (res.ok) {
+            const data = await res.json()
+            const items = (data.skins ?? []).map((raw: any) => ({
+              id: raw.uuid,
+              name: raw.name?.trim() || `Skin ${String(raw.shortId ?? raw.uuid).slice(0, 6)}`,
+              model: 'classic' as const,
+              textureUrl: `https://textures.minecraft.net/texture/${raw.texture}`,
+              provider: 'mineskin' as const,
+              createdAt: raw.timestamp,
+            }))
+            if (items.length > 0) {
+              return { items, nextCursor: data.pagination?.next?.after, provider: 'mineskin' as const }
+            }
+          }
+        } catch {
+          /* fall back to known skins */
+        }
+        return { items: demoSkins, provider: 'mineskin' as const }
+      },
+      player: async (name: string) => {
+        const known = demoSkins.find((skin) => skin.name.toLowerCase() === name.trim().toLowerCase())
+        if (known) return [known]
+        throw new Error(`Preview mode only knows a few players — try ${DEMO_SKIN_UUIDS.map(([n]) => n).join(', ')}.`)
+      },
+      favourites: async () => demoFavourites,
+      favourite: async (skin: any) => {
+        const exists = demoFavourites.some((f) => f.id === skin.id)
+        demoFavourites = exists ? demoFavourites.filter((f) => f.id !== skin.id) : [{ ...skin, favourite: true }, ...demoFavourites]
+        return demoFavourites
+      },
+      import: async () => {
+        throw new Error('Importing a PNG uses the desktop file picker.')
+      },
+      download: async () => '',
+      current: async () => null,
+      equip: async (skin: any) => ({
+        ok: true,
+        username: demoSettings.username,
+        variant: skin.model === 'slim' ? 'slim' : 'classic',
+      }),
+    },
+    accounts: {
+      list: async () => ({
+        accounts: demoAccounts,
+        activeId: demoAccounts.find((a) => a.active)?.id ?? demoAccounts[0]?.id ?? null,
+      }),
+      setActive: async (id: string) => {
+        demoAccounts = demoAccounts.map((a) => ({ ...a, active: a.id === id }))
+        const account = demoAccounts.find((a) => a.id === id) ?? null
+        if (account) demoSettings = { ...demoSettings, username: account.username }
+        return account
+      },
+      remove: async (id: string) => {
+        demoAccounts = demoAccounts.filter((a) => a.id !== id)
+        return true
+      },
+      offline: async (username: string) => {
+        const account: Account = {
+          id: `demo-${Date.now()}`,
+          username,
+          uuid: '00000000-0000-0000-0000-000000000002',
+          type: 'offline',
+          addedAt: Date.now(),
+        }
+        demoAccounts = [...demoAccounts.map((a) => ({ ...a, active: false })), { ...account, active: true }]
+        demoSettings = { ...demoSettings, username }
+        return account
+      },
+      microsoftStart: async () => {
+        throw new Error('Microsoft sign-in is only available in the desktop app.')
+      },
+      microsoftComplete: async () => {
+        throw new Error('Microsoft sign-in is only available in the desktop app.')
+      },
+      refresh: async () => ({
+        accounts: demoAccounts,
+        activeId: demoAccounts.find((a) => a.active)?.id ?? null,
+      }),
+      profile: async () => {
+        const active = demoAccounts.find((a) => a.active) ?? demoAccounts[0]
+        if (!active) {
+          return {
+            id: '',
+            username: demoSettings.username,
+            uuid: '',
+            type: 'offline' as const,
+            emailVerified: false,
+            ownsMinecraft: false,
+            verified: false,
+            refreshedAt: Date.now(),
+          }
+        }
+        const offline = active.type === 'offline'
+        return {
+          id: active.id,
+          username: active.username,
+          uuid: active.uuid,
+          type: active.type,
+          email: active.email,
+          emailVerified: !offline && Boolean(active.email),
+          ownsMinecraft: !offline,
+          skinUrl: active.skinUrl,
+          skinModel: active.skinModel ?? ('classic' as const),
+          verified: !offline,
+          refreshedAt: Date.now(),
+        }
+      },
+      signOut: async () => {
+        demoAccounts = demoAccounts.filter((a) => !a.active)
+        if (demoAccounts[0]) demoAccounts = demoAccounts.map((a) => ({ ...a, active: a.id === demoAccounts[0].id }))
+        return true
+      },
+    },
+    worlds: {
+      list: async () => demoWorlds,
+      import: async () => {
+        const world: WorldSummary = {
+          folder: `Imported World ${demoWorlds.length + 1}`,
+          name: `Imported World ${demoWorlds.length + 1}`,
+          gamemode: 'Survival',
+          difficulty: 'Normal',
+          lastPlayed: Date.now(),
+          sizeBytes: 24_000_000,
+          version: '1.21.4',
+          datapacks: [],
+        }
+        demoWorlds = [world, ...demoWorlds]
+        return world
+      },
+      export: async () => 'C:/Users/demo/New-World.zip',
+      remove: async (instanceId: string, folder: string) => {
+        demoWorlds = demoWorlds.filter((world) => world.folder !== folder)
+        return true
+      },
+      open: async () => true,
+    },
+    backups: {
+      list: async () => demoBackups,
+      create: async (instanceId: string, options: any) => {
+        const backup: BackupSummary = {
+          id: `backup-demo-${Date.now()}`,
+          name: options?.name || new Date().toLocaleString(),
+          createdAt: Date.now(),
+          sizeBytes: 96_000_000,
+          kind: 'manual',
+          includes: ['Worlds', 'Configs', ...(options?.includeMods ? ['Mods'] : []), ...(options?.includeResourcePacks ? ['Resource packs'] : [])],
+        }
+        demoBackups = [backup, ...demoBackups]
+        return backup
+      },
+      restore: async () => true,
+      remove: async (instanceId: string, backupId: string) => {
+        demoBackups = demoBackups.filter((backup) => backup.id !== backupId)
+        return true
+      },
+      open: async () => true,
+    },
+    screenshots: {
+      list: async () => demoShots,
+      remove: async (instanceId: string, name: string) => {
+        demoShots = demoShots.filter((shot) => shot.name !== name)
+        return true
+      },
+      open: async () => true,
+    },
+    configs: {
+      list: async (): Promise<ConfigSummary[]> =>
+        Object.keys(demoConfigFiles).map((relative) => ({
+          name: relative.split('/').pop() ?? relative,
+          relative,
+          sizeBytes: demoConfigFiles[relative].length,
+          modified: now - 1000 * 60 * 60 * 6,
+          editable: true,
+        })),
+      read: async (instanceId: string, relative: string) => demoConfigFiles[relative] ?? '',
+      write: async (instanceId: string, relative: string, content: string) => {
+        demoConfigFiles[relative] = content
+        return true
+      },
+      open: async () => true,
+    },
+    logs: {
+      list: async () => demoLogs,
+      read: async (instanceId: string, name: string) => ({
+        name,
+        text: demoLogBodies[name] ?? 'Preview log not available.',
+        truncated: false,
+      }),
+      open: async () => true,
+    },
+    resourcepacks: {
+      list: async () => ['BareBones.zip'],
+      order: async () => true,
+    },
+    downloads: {
+      list: async () => demoDownloads,
+      cancel: async (id: string) => {
+        demoDownloads = demoDownloads.map((d) => (d.id === id ? { ...d, status: 'cancelled' as const } : d))
+        return true
+      },
+      clear: async () => {
+        demoDownloads = demoDownloads.filter((d) => d.status === 'active')
+        return demoDownloads
+      },
+      on: (cb: (items: any) => void) => {
+        listeners.downloads.add(cb)
+        return () => listeners.downloads.delete(cb)
+      },
+    },
+    modpack: {
+      install: async (projectId: string, versionId: string, name: string) => {
+        const instance: Instance = {
+          id: `demo-${Math.random().toString(36).slice(2, 8)}`,
+          name,
+          mcVersion: '1.21.1',
+          loader: 'neoforge',
+          loaderVersion: '21.1.80',
+          versionId: 'neoforge-21.1.80',
+          createdAt: Date.now(),
+          playTimeMs: 0,
+          installed: false,
+          memoryMb: 8192,
+          jvmArgs: '',
+          modpack: { projectId, versionId, title: name },
+        }
+        demoInstances.unshift(instance)
+        demoContent[instance.id] = []
+        return instance
+      },
+    },
+    auth: {
+      offline: async (username: string) => {
+        demoSettings = { ...demoSettings, username }
+        return { username, uuid: '00000000-0000-0000-0000-000000000000', accessToken: '0', userType: 'legacy' }
+      },
+      microsoftStart: async () => {
+        throw new Error('Microsoft sign-in is only available in the desktop app.')
+      },
+      microsoftPoll: async () => {
+        throw new Error('Microsoft sign-in is only available in the desktop app.')
+      },
+    },
+    shell: {
+      openExternal: async (url: string) => {
+        window.open(url, '_blank', 'noopener')
+        return true
+      },
+    },
+    on: {
+      installProgress: (cb: (p: any) => void) => {
+        listeners.progress.add(cb)
+        return () => listeners.progress.delete(cb)
+      },
+      launchLog: (cb: (p: any) => void) => {
+        listeners.log.add(cb)
+        return () => listeners.log.delete(cb)
+      },
+      launchExit: (cb: (p: any) => void) => {
+        listeners.exit.add(cb)
+        return () => listeners.exit.delete(cb)
+      },
+    },
+  }
+
+  ;(window as any).nebula = api
+}

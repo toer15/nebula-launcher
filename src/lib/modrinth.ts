@@ -1,0 +1,34 @@
+import type { Instance } from '../types'
+
+export async function installProjectToInstance(
+  instance: Instance,
+  projectId: string,
+  opts: { gameVersion?: string; loader?: string } = {},
+): Promise<{ file: string; title: string }> {
+  const gameVersion = opts.gameVersion ?? instance.mcVersion
+  const loader = opts.loader ?? (instance.loader === 'vanilla' ? undefined : instance.loader)
+
+  const versions = await window.nebula.modrinth.versions(projectId, {
+    game_versions: [gameVersion],
+    loaders: loader ? [loader] : [],
+  })
+
+  const version = versions[0]
+  if (!version) {
+    throw new Error(`No compatible build for ${gameVersion}${loader ? ` · ${loader}` : ''}.`)
+  }
+
+  const entry = await window.nebula.content.install(instance.id, projectId, version.id)
+  return { file: entry.file, title: entry.title }
+}
+
+export function timeAgo(iso: string) {
+  const then = new Date(iso).getTime()
+  const diff = Date.now() - then
+  const days = Math.floor(diff / 86400000)
+  if (days < 1) return 'today'
+  if (days < 30) return `${days}d ago`
+  const months = Math.floor(days / 30)
+  if (months < 12) return `${months}mo ago`
+  return `${Math.floor(months / 12)}y ago`
+}

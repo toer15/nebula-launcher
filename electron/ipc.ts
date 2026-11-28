@@ -1,0 +1,869 @@
+import { app, dialog, ipcMain, shell } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { ChildProcess } from 'node:child_process'
+import type { ContentKind, DownloadItem, Instance, InstalledContent, Progress } from '../shared/types'
+import { loginWithMicrosoft, startDeviceFlow, type DeviceCode } from './lib/auth'
+import {
+  activeAuthProfile,
+  activeStoredAccount,
+  listAccounts,
+  removeAccount,
+  setActiveAccount,
+  setSkin,
+  syncActiveProfile,
+  activeProfile,
+  invalidateProfile,
+  upsertMicrosoft,
+  upsertOffline,
+} from './lib/accounts'
+import { getManifest } from './lib/mojang'
+import { installVersion, clientJarPath } from './lib/install'
+import { defaultLoaderVersion, installLoader, listLoaderVersions } from './lib/loaders'
+import { launch } from './lib/launch'
+import { listJava, downloadJava } from './lib/java'
+import {
+  getProject,
+  getTags,
+  getVersion,
+  getVersions,
+  pickPrimaryFile,
+  projectTypeToKind,
+  search,
+} from './lib/modrinth'
+import { installMrpack } from './lib/mrpack'
+import { createInstance, deleteInstance, duplicateInstance, getInstance, listInstances, readMeta, removeContentEntry, updateInstance } from './lib/instances'
+import { contentDir, listContent, recordContent, removeContent, toggleContent } from './lib/mods'
+import { ensureDirs, gameDir, instanceDir, instancesDir, metaDir, rootDir } from './lib/paths'
+import { getSettings, setSettings } from './lib/store'
+import {
+  curseforgeStatus,
+  fileDownloadUrl,
+  getCategories,
+  getFile,
+  getGameVersions,
+  getMod,
+  getModDescription,
+  getModFiles,
+  installCurseForgeContent,
+  installCurseForgePack,
+  searchMods,
+  type CfKind,
+} from './lib/curseforge'
+import { browseSkins, currentSkin, downloadSkin, equipSkin, importSkin, listFavourites, playerSkin, toggleFavourite } from './lib/skins'
+import {
+  cancelDownload,
+  clearFinished,
+  finishDownload,
+  listDownloads,
+  startDownload,
+  updateDownload,
+} from './lib/downloads'
+import { getVersionDetails } from './lib/versionmeta'
+import { backupsDir, createBackup, deleteBackup, listBackups, restoreBackup, type CreateBackupOptions } from './lib/backups'
+import { deleteWorld, exportWorld, importWorld, listWorlds, savesDir } from './lib/worlds'
+import { deleteScreenshot, listScreenshots } from './lib/screenshots'
+import { configDir, listConfigs, readConfig, writeConfig } from './lib/configs'
+import { listLogs, logsDir, readLog } from './lib/logs'
+import { addResourcePack, resourcePackList, setResourcePackOrder } from './lib/options'
+import { getInstanceStats } from './lib/stats'
+
+const installs = new Map<string, AbortController>()
+const processes = new Map<string, { child: ChildProcess; startedAt: number }>()
+const UA = 'NebulaLauncher/1.1.0'
+
+function progressToDownload(id: string, progress: Progress) {
+  updateDownload(id, {
+    stage: progress.stage,
+    detail: progress.detail,
+    current: progress.current,
+    total: progress.total,
+  })
+}
+
+export function registerIpc() {
+  ensureDirs()
+  syncActiveProfile().catch(() => {})
+
+  ipcMain.handle('app:info', async () => {
+    const runtimes = await listJava(getSettings().javaPath)
+    return {
+      appVersion: app.getVersion(),
+      platform: process.platform,
+      userData: rootDir(),
+      totalInstances: listInstances().length,
+      javaRuntimes: runtimes,
+      hasJava: runtimes.length > 0,
+      activeAccount: activeStoredAccount(),
+    }
+  })
+
+  ipcMain.handle('settings:get', () => getSettings())
+  ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => setSettings(patch as any))
+
+  ipcMain.handle('versions:list', async (_e, force?: boolean) => {
+    const manifest = await getManifest(Boolean(force))
+    const installed = new Set<string>()
+    for (const instance of listInstances()) {
+      if (instance.installed && instance.versionId) installed.add(instance.mcVersion)
+    }
+    return { latest: manifest.latest, versions: manifest.versions, installed: [...installed] }
+  })
+
+  ipcMain.handle('versions:loaders', async (_e, loader: string, mcVersion: string) => {
+    try {
+      return await listLoaderVersions(loader, mcVersion)
+    } catch {
+      return []
+    }
+  })
+
+  ipcMain.handle('versions:resolve', async (_e, mcVersion: string, loader: string, loaderVersion?: string) => {
+    if (loader === 'vanilla') return { versionId: mcVersion, loaderVersion: undefined }
+    const resolved = loaderVersion ?? (await defaultLoaderVersion(loader, mcVersion))
+    if (!resolved) throw new Error(`${loader} has no builds for Minecraft ${mcVersion}.`)
+    return { versionId: mcVersion, loaderVersion: resolved }
+  })
+
+  ipcMain.handle('instances:list', () => listInstances())
+  ipcMain.handle('instances:get', (_e, id: string) => getInstance(id))
+  ipcMain.handle('instances:create', (_e, input: any) => createInstance(input))
+  ipcMain.handle('instances:update', (_e, id: string, patch: any) => updateInstance(id, patch))
+  ipcMain.handle('instances:remove', (_e, id: string) => deleteInstance(id))
+  ipcMain.handle('instances:openFolder', async (_e, id: string) => {
+    const dir = gameDir(id)
+    fs.mkdirSync(dir, { recursive: true })
+    await shell.openPath(dir)
+    return true
+  })
+
+  ipcMain.handle('install:start', async (event, instanceId: string) => {
+    const instance = getInstance(instanceId)
+    if (!instance) throw new Error('Instance not found.')
+
+    const controller = new AbortController()
+    installs.set(instanceId, controller)
+    const settings = getSettings()
+    const download = startDownload({
+      kind: 'install',
+      title: `Installing ${instance.name}`,
+      detail: `${instance.mcVersion}${instance.loader !== 'vanilla' ? ` · ${instance.loader}` : ''}`,
+      instanceId,
+      imageUrl: instance.iconUrl,
+    })
+    const send = (progress: Progress) => {
+      event.sender.send('install:progress', { instanceId, ...progress, at: Date.now() })
+      progressToDownload(download.id, progress)
+    }
+
+    try {
+      let loaderVersion = instance.loaderVersion
+      if (instance.loader !== 'vanilla' && !loaderVersion) {
+        send({ stage: 'Finding loader build', detail: instance.loader, current: 0, total: 1 })
+        loaderVersion = await defaultLoaderVersion(instance.loader, instance.mcVersion)
+        if (!loaderVersion) throw new Error(`No ${instance.loader} build exists for Minecraft ${instance.mcVersion}.`)
+      }
+
+      await installVersion(instance.mcVersion, {
+        onProgress: send,
+        signal: controller.signal,
+        concurrency: settings.downloadConcurrency,
+      })
+
+      let versionId = instance.mcVersion
+      if (instance.loader !== 'vanilla' && loaderVersion) {
+        send({ stage: 'Installing loader', detail: `${instance.loader} ${loaderVersion}`, current: 0, total: 1 })
+        versionId = await installLoader(instance.loader, instance.mcVersion, loaderVersion, (detail) =>
+          send({ stage: 'Installing loader', detail, current: 0, total: 1 }),
+        )
+        await installVersion(versionId, {
+          onProgress: send,
+          signal: controller.signal,
+          concurrency: settings.downloadConcurrency,
+          clientJarSource: clientJarPath(instance.mcVersion),
+        })
+      }
+
+      updateInstance(instanceId, { installed: true, versionId, loaderVersion })
+      send({ stage: 'Done', detail: 'Ready to play', current: 1, total: 1 })
+      finishDownload(download.id, 'done')
+      return getInstance(instanceId)
+    } catch (err: any) {
+      const message = err?.message ?? 'Install failed'
+      send({ stage: 'Error', detail: message, current: 0, total: 1 })
+      finishDownload(download.id, controller.signal.aborted ? 'cancelled' : 'failed', message)
+      throw err
+    } finally {
+      installs.delete(instanceId)
+    }
+  })
+
+  ipcMain.handle('install:cancel', (_e, instanceId: string) => {
+    installs.get(instanceId)?.abort()
+    installs.delete(instanceId)
+    return true
+  })
+
+  ipcMain.handle('launch:start', async (event, instanceId: string) => {
+    const instance = getInstance(instanceId)
+    if (!instance) throw new Error('Instance not found.')
+    if (!instance.installed) throw new Error('This instance is not installed yet.')
+    if (processes.has(instanceId)) throw new Error('This instance is already running.')
+
+    const settings = getSettings()
+    const startedAt = Date.now()
+    const auth = await activeAuthProfile()
+
+    const child = await launch(
+      instance,
+      settings,
+      auth,
+      (line) => event.sender.send('launch:log', { instanceId, line, at: Date.now() }),
+      (code) => {
+        const session = Date.now() - startedAt
+        processes.delete(instanceId)
+        const current = getInstance(instanceId)
+        if (current) {
+          updateInstance(instanceId, {
+            lastPlayed: Date.now(),
+            playTimeMs: (current.playTimeMs ?? 0) + session,
+          })
+        }
+        event.sender.send('launch:exit', { instanceId, code, sessionMs: session })
+      },
+    )
+
+    processes.set(instanceId, { child, startedAt })
+    updateInstance(instanceId, { lastPlayed: Date.now() })
+    return { ok: true }
+  })
+
+  ipcMain.handle('launch:stop', (_e, instanceId: string) => {
+    const proc = processes.get(instanceId)
+    if (!proc) return false
+    proc.child.kill()
+    processes.delete(instanceId)
+    return true
+  })
+
+  ipcMain.handle('java:list', () => listJava(getSettings().javaPath))
+  ipcMain.handle('java:download', async (event, major: number) => {
+    const download = startDownload({ kind: 'java', title: `Java ${major} runtime`, detail: 'Managed runtime' })
+    updateDownload(download.id, { stage: 'Downloading runtime', current: 0, total: 100 })
+    try {
+      const runtime = await downloadJava(major, (percent, detail) => {
+        event.sender.send('java:progress', { major, percent, detail })
+        updateDownload(download.id, {
+          stage: detail,
+          current: Math.round(percent),
+          total: 100,
+          progress: Math.min(1, Math.max(0, percent / 100)),
+        })
+      })
+      event.sender.send('java:progress', { major, percent: 100, detail: 'Java ready' })
+      finishDownload(download.id, 'done')
+      return runtime
+    } catch (err: any) {
+      event.sender.send('java:progress', {
+        major,
+        percent: 0,
+        detail: 'Download failed',
+        error: err?.message ?? 'Java download failed',
+      })
+      finishDownload(download.id, 'failed', err?.message ?? 'Java download failed')
+      throw err
+    }
+  })
+
+  ipcMain.handle('modrinth:search', (_e, params: any) => search(params))
+  ipcMain.handle('modrinth:project', (_e, id: string) => getProject(id))
+  ipcMain.handle('modrinth:versions', (_e, id: string, opts: any) => getVersions(id, opts ?? {}))
+  ipcMain.handle('modrinth:tags', () => getTags())
+
+  ipcMain.handle('modrinth:featured', async () => {
+    const [modpacks, mods, resourcepacks, shaders] = await Promise.all([
+      search({ type: 'modpack', sort: 'downloads', limit: 12 }).catch(() => ({ hits: [] })),
+      search({ type: 'mod', sort: 'downloads', limit: 12 }).catch(() => ({ hits: [] })),
+      search({ type: 'resourcepack', sort: 'downloads', limit: 12 }).catch(() => ({ hits: [] })),
+      search({ type: 'shader', sort: 'downloads', limit: 12 }).catch(() => ({ hits: [] })),
+    ])
+    return {
+      modpacks: (modpacks as any).hits ?? [],
+      mods: (mods as any).hits ?? [],
+      resourcepacks: (resourcepacks as any).hits ?? [],
+      shaders: (shaders as any).hits ?? [],
+    }
+  })
+
+  ipcMain.handle('content:list', (_e, instanceId: string) => listContent(instanceId))
+
+  ipcMain.handle('content:install', async (event, instanceId: string, projectId: string, versionId: string, world?: string) => {
+    const instance = getInstance(instanceId)
+    if (!instance) throw new Error('Instance not found.')
+
+    const [project, version] = await Promise.all([getProject(projectId), getVersion(versionId)])
+    const file = pickPrimaryFile(version)
+    if (!file) throw new Error('That version has no downloadable file.')
+
+    const kind = projectTypeToKind(project.project_type)
+    const dir = contentDir(instanceId, kind, world)
+    fs.mkdirSync(dir, { recursive: true })
+    const dest = path.join(dir, file.filename)
+
+    const download = startDownload({
+      kind: 'content',
+      title: `Installing ${project.title}`,
+      detail: `${instance.name} · ${file.filename}`,
+      instanceId,
+      imageUrl: project.icon_url ?? undefined,
+    })
+    updateDownload(download.id, { stage: 'Downloading', current: 0, total: 1 })
+    event.sender.send('install:progress', {
+      instanceId,
+      stage: `Installing ${project.title}`,
+      detail: file.filename,
+      current: 0,
+      total: 1,
+      at: Date.now(),
+    })
+
+    try {
+      const res = await fetch(file.url, { headers: { 'User-Agent': UA } })
+      if (!res.ok) throw new Error(`Download failed (${res.status}).`)
+      const buffer = Buffer.from(await res.arrayBuffer())
+      fs.writeFileSync(dest, buffer)
+
+      const entry: InstalledContent = {
+        file: file.filename,
+        projectId: project.id,
+        versionId: version.id,
+        iconUrl: project.icon_url ?? undefined,
+        kind,
+        enabled: true,
+        installedAt: Date.now(),
+        size: buffer.length,
+        title: project.title,
+        versionName: version.version_number || version.name,
+        author: undefined,
+        provider: 'modrinth',
+        world: kind === 'datapack' ? world : undefined,
+      }
+      recordContent(instanceId, entry)
+      if (kind === 'resourcepack') addResourcePack(instanceId, file.filename)
+      finishDownload(download.id, 'done')
+      return entry
+    } catch (err: any) {
+      finishDownload(download.id, 'failed', err?.message ?? 'Install failed')
+      throw err
+    }
+  })
+
+  ipcMain.handle('content:toggle', (_e, instanceId: string, file: string) => toggleContent(instanceId, file))
+  ipcMain.handle('content:remove', (_e, instanceId: string, file: string) => removeContent(instanceId, file))
+
+  ipcMain.handle('content:update', async (_e, instanceId: string, file: string) => {
+    const instance = getInstance(instanceId)
+    if (!instance) throw new Error('Instance not found.')
+    const entry = readMeta(instanceId).content.find((c) => c.file === file)
+    if (!entry) throw new Error('That file is no longer tracked.')
+
+    const download = startDownload({
+      kind: 'update',
+      title: `Updating ${entry.title}`,
+      detail: instance.name,
+      instanceId,
+      imageUrl: entry.iconUrl,
+    })
+
+    try {
+      let fileName = entry.file
+      let versionName = entry.versionName
+      let versionId = entry.versionId
+      let fileId = entry.fileId
+
+      if (entry.provider === 'curseforge' && entry.projectId) {
+        const files = await getModFiles(Number(entry.projectId), {
+          gameVersion: instance.mcVersion,
+          loader: instance.loader === 'vanilla' ? undefined : instance.loader,
+        })
+        const next = files.find((f) => String(f.id) !== String(entry.fileId))
+        if (!next) throw new Error('Already up to date.')
+        fileName = next.fileName
+        versionName = next.displayName
+        versionId = String(next.id)
+        fileId = String(next.id)
+        const url = await fileDownloadUrl(Number(entry.projectId), next)
+        const dir = contentDir(instanceId, entry.kind)
+        fs.mkdirSync(dir, { recursive: true })
+        await fetch(url, { headers: { 'User-Agent': UA } })
+          .then(async (res) => {
+            if (!res.ok) throw new Error(`Download failed (${res.status}).`)
+            fs.writeFileSync(path.join(dir, fileName), Buffer.from(await res.arrayBuffer()))
+          })
+      } else {
+        const versions = await getVersions(entry.projectId, {
+          mcVersion: instance.mcVersion,
+          loader: instance.loader === 'vanilla' ? undefined : instance.loader,
+        })
+        const next = versions[0]
+        if (!next) throw new Error('No compatible build for this instance.')
+        if (next.id === entry.versionId) throw new Error('Already up to date.')
+        const primary = pickPrimaryFile(next)
+        if (!primary) throw new Error('That version has no downloadable file.')
+        fileName = primary.filename
+        versionName = next.version_number || next.name
+        versionId = next.id
+        const dir = contentDir(instanceId, entry.kind)
+        fs.mkdirSync(dir, { recursive: true })
+        const res = await fetch(primary.url, { headers: { 'User-Agent': UA } })
+        if (!res.ok) throw new Error(`Download failed (${res.status}).`)
+        fs.writeFileSync(path.join(dir, fileName), Buffer.from(await res.arrayBuffer()))
+      }
+
+      if (fileName !== entry.file) {
+        const dir = contentDir(instanceId, entry.kind)
+        fs.rmSync(path.join(dir, entry.file), { force: true })
+        fs.rmSync(path.join(dir, `${entry.file}.disabled`), { force: true })
+        removeContentEntry(instanceId, entry.file)
+      }
+
+      const updated: InstalledContent = { ...entry, file: fileName, versionId, fileId, versionName, installedAt: Date.now() }
+      recordContent(instanceId, updated)
+      finishDownload(download.id, 'done')
+      return updated
+    } catch (err: any) {
+      finishDownload(download.id, 'failed', err?.message ?? 'Update failed')
+      throw err
+    }
+  })
+
+  ipcMain.handle('content:checkUpdates', async (_e, instanceId: string) => {
+    const instance = getInstance(instanceId)
+    if (!instance) return []
+    const list = listContent(instanceId)
+    const updates: { file: string; latest: string; current: string }[] = []
+
+    for (const entry of list) {
+      try {
+        if (entry.provider === 'curseforge' && entry.projectId) {
+          const files = await getModFiles(Number(entry.projectId), {
+            gameVersion: instance.mcVersion,
+            loader: instance.loader === 'vanilla' ? undefined : instance.loader,
+          })
+          const next = files.find((f) => String(f.id) !== String(entry.fileId))
+          if (next) updates.push({ file: entry.file, latest: next.displayName, current: entry.versionName })
+        } else if (entry.provider === 'modrinth' && entry.projectId) {
+          const versions = await getVersions(entry.projectId, {
+            mcVersion: instance.mcVersion,
+            loader: instance.loader === 'vanilla' ? undefined : instance.loader,
+          })
+          const next = versions[0]
+          if (next && next.id !== entry.versionId) {
+            updates.push({ file: entry.file, latest: next.version_number || next.name, current: entry.versionName })
+          }
+        }
+      } catch {
+        /* skip projects that fail to resolve */
+      }
+    }
+    return updates
+  })
+
+  ipcMain.handle('content:openFolder', async (_e, instanceId: string, kind: string) => {
+    const dir = contentDir(instanceId, kind as ContentKind)
+    fs.mkdirSync(dir, { recursive: true })
+    await shell.openPath(dir)
+    return true
+  })
+
+  ipcMain.handle('modpack:install', async (event, projectId: string, versionId: string, name: string, iconUrl?: string) => {
+    const project = await getProject(projectId)
+    const version = await getVersion(versionId)
+    const fileName = version.files.find((f) => f.filename.endsWith('.mrpack'))?.filename ?? version.files[0]?.filename
+
+    const instance = createInstance({
+      name: name || project.title,
+      mcVersion: version.game_versions[0] ?? '1.20.1',
+      loader: 'vanilla',
+      iconUrl: iconUrl ?? project.icon_url ?? undefined,
+      installed: false,
+      modpack: { projectId: project.id, versionId: version.id, title: project.title, provider: 'modrinth' },
+    })
+
+    const download = startDownload({
+      kind: 'modpack',
+      title: `Installing ${project.title}`,
+      detail: fileName ?? 'Modrinth modpack',
+      instanceId: instance.id,
+      imageUrl: project.icon_url ?? undefined,
+    })
+    const send = (progress: Progress) => {
+      event.sender.send('install:progress', { instanceId: instance.id, ...progress, at: Date.now() })
+      progressToDownload(download.id, progress)
+    }
+
+    try {
+      const result = await installMrpack(instance.id, projectId, versionId, send)
+      updateInstance(instance.id, {
+        mcVersion: result.mcVersion,
+        loader: result.loader as any,
+        loaderVersion: result.loaderVersion,
+        installed: false,
+      })
+      send({ stage: 'Modpack files ready', detail: `${fileName ?? 'pack'} — installing loader`, current: 1, total: 1 })
+      finishDownload(download.id, 'done')
+      return getInstance(instance.id)
+    } catch (err: any) {
+      send({ stage: 'Error', detail: err?.message ?? 'Modpack install failed', current: 0, total: 1 })
+      finishDownload(download.id, 'failed', err?.message ?? 'Modpack install failed')
+      throw err
+    }
+  })
+
+  /* ------------------------------------------------------------ curseforge */
+
+  ipcMain.handle('curseforge:status', () => curseforgeStatus())
+  ipcMain.handle('curseforge:search', (_e, params: any) => searchMods(params))
+  ipcMain.handle('curseforge:mod', (_e, id: number) => getMod(Number(id)))
+  ipcMain.handle('curseforge:description', (_e, id: number) => getModDescription(Number(id)))
+  ipcMain.handle('curseforge:files', (_e, id: number, opts: any) => getModFiles(Number(id), opts ?? {}))
+  ipcMain.handle('curseforge:categories', (_e, kind: CfKind) => getCategories(kind))
+  ipcMain.handle('curseforge:versions', () => getGameVersions())
+
+  ipcMain.handle('curseforge:install', async (_e, instanceId: string, modId: number, fileId: number) => {
+    const instance = getInstance(instanceId)
+    if (!instance) throw new Error('Instance not found.')
+    const [mod, file] = await Promise.all([getMod(Number(modId)), getFile(Number(modId), Number(fileId))])
+    const download = startDownload({
+      kind: 'content',
+      title: `Installing ${mod.name}`,
+      detail: `${instance.name} · ${file.fileName}`,
+      instanceId,
+      imageUrl: mod.logo,
+    })
+    try {
+      const result = await installCurseForgeContent(instanceId, mod, file, (progress) =>
+        progressToDownload(download.id, progress),
+      )
+      finishDownload(download.id, 'done')
+      const entry = listContent(instanceId).find((c) => c.file === result.file)
+      if (!entry) throw new Error('The file was downloaded but could not be registered.')
+      return entry
+    } catch (err: any) {
+      finishDownload(download.id, 'failed', err?.message ?? 'Install failed')
+      throw err
+    }
+  })
+
+  ipcMain.handle('curseforge:installPack', async (event, modId: number, fileId: number) => {
+    const [mod, file] = await Promise.all([getMod(Number(modId)), getFile(Number(modId), Number(fileId))])
+    const instance = createInstance({
+      name: mod.name,
+      mcVersion: '1.20.1',
+      loader: 'vanilla',
+      iconUrl: mod.logo,
+      installed: false,
+      modpack: {
+        projectId: String(mod.id),
+        versionId: String(file.id),
+        title: mod.name,
+        iconUrl: mod.logo,
+        provider: 'curseforge',
+      },
+    })
+    const download = startDownload({
+      kind: 'modpack',
+      title: `Installing ${mod.name}`,
+      detail: file.fileName,
+      instanceId: instance.id,
+      imageUrl: mod.logo,
+    })
+    const send = (progress: Progress) => {
+      event.sender.send('install:progress', { instanceId: instance.id, ...progress, at: Date.now() })
+      progressToDownload(download.id, progress)
+    }
+    try {
+      const result = await installCurseForgePack(instance.id, mod, file, send)
+      updateInstance(instance.id, {
+        mcVersion: result.mcVersion,
+        loader: result.loader as any,
+        loaderVersion: result.loaderVersion,
+        installed: false,
+      })
+      finishDownload(download.id, 'done')
+      return getInstance(instance.id)
+    } catch (err: any) {
+      finishDownload(download.id, 'failed', err?.message ?? 'Modpack install failed')
+      throw err
+    }
+  })
+
+  /* ----------------------------------------------------------------- skins */
+
+  ipcMain.handle('skins:browse', (_e, opts: any) => browseSkins(opts ?? {}))
+  ipcMain.handle('skins:player', (_e, name: string) => playerSkin(name))
+  ipcMain.handle('skins:favourites', () => listFavourites())
+  ipcMain.handle('skins:favourite', (_e, skin: any) => toggleFavourite(skin))
+  ipcMain.handle('skins:import', () => importSkin())
+  ipcMain.handle('skins:download', (_e, skin: any) => downloadSkin(skin))
+  ipcMain.handle('skins:current', () => currentSkin())
+  ipcMain.handle('skins:equip', async (_e, skin: any) => {
+    const result = await equipSkin(skin)
+    return result
+  })
+
+  /* -------------------------------------------------------------- accounts */
+
+  ipcMain.handle('accounts:list', () => ({
+    accounts: listAccounts(),
+    activeId: activeStoredAccount()?.id ?? null,
+  }))
+
+  ipcMain.handle('accounts:setActive', async (_e, id: string) => {
+    const account = setActiveAccount(id)
+    invalidateProfile()
+    if (account) {
+      setSettings({ username: account.username })
+      await syncActiveProfile()
+    }
+    return account
+  })
+
+  ipcMain.handle('accounts:remove', (_e, id: string) => {
+    const ok = removeAccount(id)
+    const active = activeStoredAccount()
+    setSettings({ username: active?.username ?? 'Player' })
+    return ok
+  })
+
+  ipcMain.handle('accounts:offline', (_e, username: string) => {
+    const account = upsertOffline(username.trim() || 'Player')
+    setSettings({ username: account.username })
+    return account
+  })
+
+  ipcMain.handle('accounts:microsoftStart', async (_e, clientId: string) => {
+    if (!clientId) throw new Error('Add a Microsoft client ID in Settings first.')
+    return startDeviceFlow(clientId)
+  })
+
+  ipcMain.handle('accounts:microsoftComplete', async (_e, clientId: string, deviceCode: DeviceCode) => {
+    const { profile, refreshToken } = await loginWithMicrosoft(clientId, deviceCode, () => {})
+    const account = upsertMicrosoft(profile, refreshToken, clientId)
+    setSettings({ username: profile.username })
+    await syncActiveProfile()
+    invalidateProfile()
+    return account
+  })
+
+  ipcMain.handle('accounts:refresh', async () => {
+    await syncActiveProfile()
+    invalidateProfile()
+    return { accounts: listAccounts(), activeId: activeStoredAccount()?.id ?? null }
+  })
+
+  ipcMain.handle('accounts:profile', (_e, force?: boolean) => activeProfile(Boolean(force)))
+
+  ipcMain.handle('accounts:signOut', () => {
+    const active = activeStoredAccount()
+    if (active) {
+      removeAccount(active.id)
+    }
+    invalidateProfile()
+    const next = activeStoredAccount()
+    setSettings({ username: next?.username ?? 'Player' })
+    return true
+  })
+
+  /* ------------------------------------------------------------- downloads */
+
+  ipcMain.handle('downloads:list', () => listDownloads())
+  ipcMain.handle('downloads:cancel', (_e, id: string) => {
+    const item: DownloadItem | undefined = listDownloads().find((d) => d.id === id)
+    if (item?.instanceId) {
+      installs.get(item.instanceId)?.abort()
+      installs.delete(item.instanceId)
+    }
+    return cancelDownload(id)
+  })
+  ipcMain.handle('downloads:clear', () => clearFinished())
+
+  ipcMain.handle('shell:openExternal', async (_e, url: string) => {
+    if (!/^https?:\/\//i.test(url)) return false
+    await shell.openExternal(url)
+    return true
+  })
+
+  /* ---------------------------------------------------------- version meta */
+
+  ipcMain.handle('versions:details', (_e, id: string) => getVersionDetails(id))
+
+  /* --------------------------------------------------------- instance info */
+
+  ipcMain.handle('instance:stats', (_e, id: string) => getInstanceStats(id))
+
+  ipcMain.handle('instance:duplicate', (_e, id: string) => duplicateInstance(id))
+
+  ipcMain.handle('instance:export', async (_e, id: string) => {
+    const instance = getInstance(id)
+    if (!instance) return null
+    const result = await dialog.showSaveDialog({
+      title: 'Export instance',
+      defaultPath: `${instance.name.replace(/[\\/:*?"<>|]/g, '-')}.zip`,
+      filters: [{ name: 'ZIP archive', extensions: ['zip'] }],
+    })
+    if (result.canceled || !result.filePath) return null
+    const AdmZip = (await import('adm-zip')).default
+    const zip = new AdmZip()
+    zip.addLocalFolder(instanceDir(id))
+    zip.writeZip(result.filePath)
+    return result.filePath
+  })
+
+  ipcMain.handle('instance:openFolder', async (_e, id: string, kind = 'root') => {
+    const base = gameDir(id)
+    const dirs: Record<string, string> = {
+      root: base,
+      mods: path.join(base, 'mods'),
+      resourcepacks: path.join(base, 'resourcepacks'),
+      shaderpacks: path.join(base, 'shaderpacks'),
+      saves: path.join(base, 'saves'),
+      screenshots: path.join(base, 'screenshots'),
+      logs: path.join(base, 'logs'),
+      config: path.join(base, 'config'),
+      backups: backupsDir(id),
+    }
+    const target = dirs[kind] ?? base
+    fs.mkdirSync(target, { recursive: true })
+    await shell.openPath(target)
+    return true
+  })
+
+  ipcMain.handle('instance:changeLoader', (_e, id: string, patch: { mcVersion?: string; loader?: string; loaderVersion?: string }) => {
+    const instance = getInstance(id)
+    if (!instance) return null
+    return updateInstance(id, {
+      mcVersion: patch.mcVersion ?? instance.mcVersion,
+      loader: (patch.loader as Instance['loader']) ?? instance.loader,
+      loaderVersion: patch.loaderVersion ?? instance.loaderVersion,
+      installed: false,
+    })
+  })
+
+  /* ---------------------------------------------------------------- worlds */
+
+  ipcMain.handle('worlds:list', (_e, id: string) => listWorlds(id))
+  ipcMain.handle('worlds:import', (_e, id: string) => importWorld(id))
+  ipcMain.handle('worlds:export', (_e, id: string, folder: string) => exportWorld(id, folder))
+  ipcMain.handle('worlds:delete', (_e, id: string, folder: string) => deleteWorld(id, folder))
+  ipcMain.handle('worlds:open', async (_e, id: string, folder: string) => {
+    const dir = path.join(savesDir(id), folder)
+    fs.mkdirSync(dir, { recursive: true })
+    await shell.openPath(dir)
+    return true
+  })
+
+  /* --------------------------------------------------------------- backups */
+
+  ipcMain.handle('backups:list', (_e, id: string) => listBackups(id))
+  ipcMain.handle('backups:create', (_e, id: string, options: CreateBackupOptions) => createBackup(id, options ?? {}))
+  ipcMain.handle('backups:restore', (_e, id: string, backupId: string) => restoreBackup(id, backupId))
+  ipcMain.handle('backups:delete', (_e, id: string, backupId: string) => deleteBackup(id, backupId))
+  ipcMain.handle('backups:open', async (_e, id: string) => {
+    const dir = backupsDir(id)
+    fs.mkdirSync(dir, { recursive: true })
+    await shell.openPath(dir)
+    return true
+  })
+
+  /* ----------------------------------------------------------- screenshots */
+
+  ipcMain.handle('screenshots:list', (_e, id: string) => listScreenshots(id))
+  ipcMain.handle('screenshots:delete', (_e, id: string, name: string) => deleteScreenshot(id, name))
+  ipcMain.handle('screenshots:open', async (_e, id: string) => {
+    const dir = path.join(gameDir(id), 'screenshots')
+    fs.mkdirSync(dir, { recursive: true })
+    await shell.openPath(dir)
+    return true
+  })
+
+  /* --------------------------------------------------------------- configs */
+
+  ipcMain.handle('configs:list', (_e, id: string) => listConfigs(id))
+  ipcMain.handle('configs:read', (_e, id: string, relative: string) => readConfig(id, relative))
+  ipcMain.handle('configs:write', (_e, id: string, relative: string, content: string) => writeConfig(id, relative, content))
+  ipcMain.handle('configs:open', async (_e, id: string) => {
+    const dir = configDir(id)
+    fs.mkdirSync(dir, { recursive: true })
+    await shell.openPath(dir)
+    return true
+  })
+
+  /* ------------------------------------------------------------------ logs */
+
+  ipcMain.handle('logs:list', (_e, id: string) => listLogs(id))
+  ipcMain.handle('logs:read', (_e, id: string, name: string) => readLog(id, name))
+  ipcMain.handle('logs:open', async (_e, id: string) => {
+    const dir = logsDir(id)
+    fs.mkdirSync(dir, { recursive: true })
+    await shell.openPath(dir)
+    return true
+  })
+
+  /* --------------------------------------------------- resource pack order */
+
+  ipcMain.handle('resourcepacks:list', (_e, id: string) => resourcePackList(id))
+  ipcMain.handle('resourcepacks:order', (_e, id: string, order: string[]) => setResourcePackOrder(id, order))
+
+  /* -------------------------------------------------------- content import */
+
+  ipcMain.handle('content:import', async (_e, id: string, kind: ContentKind, world?: string) => {
+    const dir = contentDir(id, kind, world)
+    fs.mkdirSync(dir, { recursive: true })
+    const filters: Record<string, string[]> = {
+      mod: ['jar'],
+      resourcepack: ['zip'],
+      shader: ['zip'],
+      datapack: ['zip'],
+      world: ['zip'],
+    }
+    const result = await dialog.showOpenDialog({
+      title: 'Import content',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Content', extensions: filters[kind] ?? ['jar', 'zip'] }],
+    })
+    if (result.canceled) return []
+
+    const imported: InstalledContent[] = []
+    for (const source of result.filePaths) {
+      const file = path.basename(source)
+      fs.copyFileSync(source, path.join(dir, file))
+      const entry: InstalledContent = {
+        file,
+        projectId: '',
+        versionId: '',
+        title: path.basename(file, path.extname(file)),
+        versionName: 'Imported',
+        kind,
+        enabled: true,
+        installedAt: Date.now(),
+        size: fs.statSync(source).size,
+        provider: 'manual',
+        world,
+      }
+      recordContent(id, entry)
+      imported.push(entry)
+    }
+
+    if (kind === 'resourcepack') {
+      for (const entry of imported) addResourcePack(id, entry.file)
+    }
+    return imported
+  })
+
+  ipcMain.handle('debug:paths', () => ({ root: rootDir(), meta: metaDir(), instances: instancesDir() }))
+}
+
+export function activeProcesses() {
+  return processes
+}
