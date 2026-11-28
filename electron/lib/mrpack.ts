@@ -85,6 +85,7 @@ export async function installMrpack(
   )
 
   onProgress({ stage: 'Extracting overrides', detail: 'overrides/', current: 0, total: 1 })
+  let extracted = 0
   for (const entry of zip.getEntries()) {
     if (entry.isDirectory) continue
     const name = entry.entryName
@@ -93,8 +94,10 @@ export async function installMrpack(
     else if (name.startsWith('client-overrides/')) relative = name.slice('client-overrides/'.length)
     if (!relative) continue
     const dest = path.join(target, relative)
-    fs.mkdirSync(path.dirname(dest), { recursive: true })
-    fs.writeFileSync(dest, entry.getData())
+    await fs.promises.mkdir(path.dirname(dest), { recursive: true })
+    await fs.promises.writeFile(dest, entry.getData())
+    extracted += 1
+    if (extracted % 50 === 0) await new Promise<void>((resolve) => setImmediate(resolve))
   }
 
   fs.rmSync(tmp, { force: true })

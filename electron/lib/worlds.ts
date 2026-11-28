@@ -5,6 +5,7 @@ import { dialog } from 'electron'
 import AdmZip from 'adm-zip'
 import type { WorldSummary } from '../../shared/types'
 import { gameDir } from './paths'
+import { dirSizeBytesCached } from './dir-size'
 
 const GAMEMODES: Record<number, string> = { 0: 'Survival', 1: 'Creative', 2: 'Adventure', 3: 'Spectator' }
 const DIFFICULTIES: Record<number, string> = { 0: 'Peaceful', 1: 'Easy', 2: 'Normal', 3: 'Hard' }
@@ -120,7 +121,7 @@ export function savesDir(instanceId: string) {
   return path.join(gameDir(instanceId), 'saves')
 }
 
-export function listWorlds(instanceId: string): WorldSummary[] {
+export async function listWorlds(instanceId: string): Promise<WorldSummary[]> {
   const saves = savesDir(instanceId)
   if (!fs.existsSync(saves)) return []
 
@@ -140,11 +141,18 @@ export function listWorlds(instanceId: string): WorldSummary[] {
       difficulty: DIFFICULTIES[Number(level.Difficulty)] ?? undefined,
       hardcore: Boolean(level.hardcore),
       lastPlayed: Number(level.LastPlayed) || undefined,
-      sizeBytes: dirSizeBytes(dir),
+      sizeBytes: 0,
       version: typeof level?.Version?.Name === 'string' ? level.Version.Name : undefined,
       datapacks,
     })
   }
+  // Sizes are measured without blocking the main process, in parallel.
+  await Promise.all(
+    worlds.map(async (world) => {
+      world.sizeBytes = await dirSizeBytesCached(path.join(saves, world.folder))
+    }),
+  )
+
   return worlds.sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
 }
 
@@ -181,12 +189,12 @@ export async function importWorld(instanceId: string): Promise<WorldSummary | nu
     if (first) {
       const folder = first.entryName.split('/')[0]
       const extracted = path.join(saves, folder)
-      if (fs.existsSync(extracted)) return listWorlds(instanceId).find((w) => w.folder === folder) ?? null
+      if (fs.existsSync(extracted)) return (await listWorlds(instanceId)).find((w) => w.folder === folder) ?? null
     }
     return null
   }
 
-  return listWorlds(instanceId).find((w) => w.folder === path.basename(target)) ?? null
+  return (await listWorlds(instanceId)).find((w) => w.folder === path.basename(target)) ?? null
 }
 
 export async function exportWorld(instanceId: string, folder: string): Promise<string | null> {

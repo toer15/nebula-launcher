@@ -369,8 +369,8 @@ export function registerIpc() {
 
   ipcMain.handle('content:list', (_e, instanceId: string) => listContent(instanceId))
 
-  const resolveDatapackWorld = (instanceId: string, requested?: string): string => {
-    const worlds = listWorlds(instanceId)
+  const resolveDatapackWorld = async (instanceId: string, requested?: string): Promise<string> => {
+    const worlds = await listWorlds(instanceId)
     if (requested) {
       if (!worlds.some((item) => item.folder === requested)) {
         throw new Error('That world no longer exists. Pick another world for this data pack.')
@@ -409,7 +409,7 @@ export function registerIpc() {
       instance = await ensureModLoader(instance, [...projectLoaders, ...(version.loaders ?? [])], send)
     }
 
-    const targetWorld = kind === 'datapack' ? resolveDatapackWorld(instanceId, world) : undefined
+    const targetWorld = kind === 'datapack' ? await resolveDatapackWorld(instanceId, world) : undefined
     const dir = contentDir(instanceId, kind, targetWorld)
     fs.mkdirSync(dir, { recursive: true })
     const dest = path.join(dir, file.filename)
@@ -650,7 +650,7 @@ export function registerIpc() {
         event.sender.send('install:progress', { instanceId, ...progress, at: Date.now() })
       })
     }
-    const targetWorld = kind === 'datapack' ? resolveDatapackWorld(instanceId) : undefined
+    const targetWorld = kind === 'datapack' ? await resolveDatapackWorld(instanceId) : undefined
 
     const download = startDownload({
       kind: 'content',
@@ -938,7 +938,7 @@ export function registerIpc() {
   /* -------------------------------------------------------- content import */
 
   ipcMain.handle('content:import', async (_e, id: string, kind: ContentKind, world?: string) => {
-    const targetWorld = kind === 'datapack' ? resolveDatapackWorld(id, world) : undefined
+    const targetWorld = kind === 'datapack' ? await resolveDatapackWorld(id, world) : undefined
     const dir = contentDir(id, kind, targetWorld)
     fs.mkdirSync(dir, { recursive: true })
     const filters: Record<string, string[]> = {

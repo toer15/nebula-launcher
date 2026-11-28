@@ -1,15 +1,19 @@
 import type { InstanceStats } from '../../shared/types'
 import { gameDir } from './paths'
 import { listContent } from './mods'
-import { dirSizeBytes, listWorlds } from './worlds'
+import { listWorlds } from './worlds'
 import { listBackups } from './backups'
 import { listScreenshots } from './screenshots'
 import { getInstance } from './instances'
+import { dirSizeBytesCached } from './dir-size'
 
-export function getInstanceStats(id: string): InstanceStats {
+export async function getInstanceStats(id: string): Promise<InstanceStats> {
   const instance = getInstance(id)
   const content = listContent(id)
-  const worlds = listWorlds(id)
+  const [worlds, diskBytes] = await Promise.all([
+    listWorlds(id),
+    dirSizeBytesCached(gameDir(id)),
+  ])
   const backups = listBackups(id)
   const screenshots = listScreenshots(id)
 
@@ -23,7 +27,7 @@ export function getInstanceStats(id: string): InstanceStats {
     worlds: worlds.length,
     screenshots: screenshots.length,
     backups: backups.length,
-    diskBytes: dirSizeBytes(gameDir(id)),
+    diskBytes,
     lastPlayed: instance?.lastPlayed,
     playTimeMs: instance?.playTimeMs ?? 0,
   }

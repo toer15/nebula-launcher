@@ -35,16 +35,12 @@ export default function Home({ ctx }: { ctx: AppContext }) {
 
   useEffect(() => {
     ;(async () => {
-      const all: InstalledContent[] = []
-      for (const instance of instances) {
-        try {
-          const list = await window.nebula.content.list(instance.id)
-          all.push(...list)
-        } catch {
-          /* ignore */
-        }
-      }
-      setContent(all)
+      const lists = await Promise.all(
+        instances.map((instance) =>
+          window.nebula.content.list(instance.id).catch(() => [] as InstalledContent[]),
+        ),
+      )
+      setContent(lists.flat())
     })()
   }, [instances])
 

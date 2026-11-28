@@ -344,14 +344,17 @@ export async function installCurseForgePack(
 
   const overrideRoot = (manifest.overrides || 'overrides').replace(/\/$/, '')
   onProgress({ stage: 'Extracting overrides', detail: overrideRoot, current: 0, total: 1 })
+  let extracted = 0
   for (const entry of zip.getEntries()) {
     if (entry.isDirectory) continue
     const name = entry.entryName
     if (!name.startsWith(`${overrideRoot}/`)) continue
     const relative = name.slice(overrideRoot.length + 1)
     const dest = path.join(target, relative)
-    fs.mkdirSync(path.dirname(dest), { recursive: true })
-    fs.writeFileSync(dest, entry.getData())
+    await fs.promises.mkdir(path.dirname(dest), { recursive: true })
+    await fs.promises.writeFile(dest, entry.getData())
+    extracted += 1
+    if (extracted % 50 === 0) await new Promise<void>((resolve) => setImmediate(resolve))
   }
 
   const files = (manifest.files ?? []).filter((f) => f.required !== false)
