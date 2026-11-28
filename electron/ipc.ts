@@ -19,6 +19,7 @@ import {
 } from './lib/accounts'
 import { getManifest } from './lib/mojang'
 import { installVersion, clientJarPath } from './lib/install'
+import { uninstallVersion } from './lib/uninstall'
 import { defaultLoaderVersion, installLoader, listLoaderVersions } from './lib/loaders'
 import { launch } from './lib/launch'
 import { listJava, downloadJava } from './lib/java'
@@ -34,7 +35,7 @@ import {
 import { installMrpack } from './lib/mrpack'
 import { createInstance, deleteInstance, duplicateInstance, getInstance, listInstances, readMeta, removeContentEntry, updateInstance } from './lib/instances'
 import { contentDir, listContent, recordContent, removeContent, toggleContent } from './lib/mods'
-import { ensureDirs, gameDir, instanceDir, instancesDir, metaDir, rootDir } from './lib/paths'
+import { ensureDirs, gameDir, instanceDir, instancesDir, metaDir, rootDir, versionsDir } from './lib/paths'
 import { getSettings, setSettings } from './lib/store'
 import {
   curseforgeStatus,
@@ -71,7 +72,7 @@ import { checkForUpdates, downloadUpdate, getUpdateState, installUpdate } from '
 
 const installs = new Map<string, AbortController>()
 const processes = new Map<string, { child: ChildProcess; startedAt: number }>()
-const UA = 'NebulaLauncher/1.1.2'
+const UA = 'NebulaLauncher/1.1.3'
 
 function progressToDownload(id: string, progress: Progress) {
   updateDownload(id, {
@@ -108,7 +109,26 @@ export function registerIpc() {
     for (const instance of listInstances()) {
       if (instance.installed && instance.versionId) installed.add(instance.mcVersion)
     }
-    return { latest: manifest.latest, versions: manifest.versions, installed: [...installed] }
+
+    const downloaded = new Set<string>()
+    const known = new Set(manifest.versions.map((version) => version.id))
+    const localVersions = versionsDir()
+    try {
+      for (const entry of fs.readdirSync(localVersions, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !known.has(entry.name)) continue
+        const dir = path.join(localVersions, entry.name)
+        if (
+          fs.existsSync(path.join(dir, `${entry.name}.json`)) ||
+          fs.existsSync(path.join(dir, `${entry.name}.jar`))
+        ) {
+          downloaded.add(entry.name)
+        }
+      }
+    } catch {
+      /* no local versions yet */
+    }
+
+    return { latest: manifest.latest, versions: manifest.versions, installed: [...installed], downloaded: [...downloaded] }
   })
 
   ipcMain.handle('versions:loaders', async (_e, loader: string, mcVersion: string) => {
@@ -124,6 +144,17 @@ export function registerIpc() {
     const resolved = loaderVersion ?? (await defaultLoaderVersion(loader, mcVersion))
     if (!resolved) throw new Error(`${loader} has no builds for Minecraft ${mcVersion}.`)
     return { versionId: mcVersion, loaderVersion: resolved }
+  })
+
+  ipcMain.handle('versions:uninstall', (_e, id: string) => {
+    const affected = listInstances().filter((instance) => instance.mcVersion === id)
+    if (affected.some((instance) => processes.has(instance.id))) {
+      throw new Error('Close Minecraft before uninstalling this version.')
+    }
+    if (affected.some((instance) => installs.has(instance.id))) {
+      throw new Error('Wait for the current install to finish before uninstalling this version.')
+    }
+    return uninstallVersion(id)
   })
 
   ipcMain.handle('instances:list', () => listInstances())

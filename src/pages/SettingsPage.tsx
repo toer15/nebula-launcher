@@ -363,7 +363,7 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
               <div className="update-meta">
                 <div>
                   <span>Current version</span>
-                  <b>v{ctx.info?.appVersion ?? '1.1.2'}</b>
+                  <b>v{ctx.info?.appVersion ?? '1.1.3'}</b>
                 </div>
                 <div>
                   <span>Latest version</span>
@@ -481,7 +481,7 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
               </div>
               <div className="about-box">
                 <b>Nebula Launcher</b>
-                <span>v{ctx.info?.appVersion ?? '1.1.2'} · Electron</span>
+                <span>v{ctx.info?.appVersion ?? '1.1.3'} · Electron</span>
                 <span className="mono">{ctx.info?.userData}</span>
               </div>
             </div>

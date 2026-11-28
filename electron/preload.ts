@@ -20,6 +20,7 @@ const api = {
     resolveVersion: (mcVersion: string, loader: string, loaderVersion?: string) =>
       invoke('versions:resolve', mcVersion, loader, loaderVersion),
     details: (id: string) => invoke('versions:details', id),
+    uninstall: (id: string) => invoke('versions:uninstall', id),
   },
   instances: {
     list: () => invoke('instances:list'),

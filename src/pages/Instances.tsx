@@ -16,6 +16,7 @@ import {
 import type { AppContext } from '../App'
 import type { MinecraftVersion } from '../types'
 import VersionCard, { hueFor, isPreRelease, typeLabel } from '../components/VersionCard'
+import VersionUninstallModal from '../components/VersionUninstallModal'
 import heroArt from '../assets/hero.jpg'
 
 const PAGE = 60
@@ -71,6 +72,8 @@ export default function Instances({ ctx, query }: { ctx: AppContext; query: stri
   const [sort, setSort] = useState<Sort>('newest')
   const [visible, setVisible] = useState(PAGE)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [downloaded, setDownloaded] = useState<Set<string>>(new Set())
+  const [uninstallId, setUninstallId] = useState<string | null>(null)
 
   const load = async (force = false) => {
     setLoading(true)
@@ -78,6 +81,7 @@ export default function Instances({ ctx, query }: { ctx: AppContext; query: stri
     try {
       const list = await window.nebula.versions.list(force)
       setVersions(list.versions)
+      setDownloaded(new Set(list.downloaded ?? []))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load the Mojang version manifest.')
     } finally {
@@ -93,13 +97,23 @@ export default function Instances({ ctx, query }: { ctx: AppContext; query: stri
     setVisible(PAGE)
   }, [search, kind, collection, sort, query])
 
+  const refreshDownloaded = async () => {
+    try {
+      const data = await window.nebula.versions.list()
+      setDownloaded(new Set(data.downloaded ?? []))
+    } catch {
+      /* local files will refresh on the next full load */
+    }
+  }
+
   const installedVersions = useMemo(() => {
     const set = new Set<string>()
-    for (const instance of ctx.instances) set.add(instance.mcVersion)
+    for (const instance of ctx.instances) if (instance.installed) set.add(instance.mcVersion)
     return set
   }, [ctx.instances])
 
-  const instanceFor = (version: string) => ctx.instances.find((entry) => entry.mcVersion === version)
+  const instanceFor = (version: string) =>
+    ctx.instances.find((entry) => entry.mcVersion === version && entry.installed)
 
   const filtered = useMemo(() => {
     const term = (search || query).trim().toLowerCase()
@@ -144,6 +158,12 @@ export default function Instances({ ctx, query }: { ctx: AppContext; query: stri
   }
 
   const installVersion = (version: MinecraftVersion) => {
+    const existing = ctx.instances.find((entry) => entry.mcVersion === version.id)
+    if (existing) {
+      setBusyId(version.id)
+      void ctx.install(existing.id).finally(() => setBusyId(null))
+      return
+    }
     setBusyId(version.id)
     ctx.openCreate(version.id)
     window.setTimeout(() => setBusyId(null), 700)
@@ -374,10 +394,12 @@ export default function Instances({ ctx, query }: { ctx: AppContext; query: stri
                 key={version.id}
                 version={version}
                 installed={installedVersions.has(version.id)}
+                downloaded={downloaded.has(version.id)}
                 busy={busyId === version.id}
                 onOpen={openVersion}
                 onInstall={installVersion}
                 onPlay={playVersion}
+                onUninstall={() => setUninstallId(version.id)}
               />
             ))}
           </div>
@@ -399,6 +421,15 @@ export default function Instances({ ctx, query }: { ctx: AppContext; query: stri
         Version data comes from the official Mojang version manifest. {typeLabel('release')} builds are stable;
         snapshots and pre-releases may be unstable.
       </p>
+
+      {uninstallId && (
+        <VersionUninstallModal
+          ctx={ctx}
+          versionId={uninstallId}
+          onClose={() => setUninstallId(null)}
+          onUninstalled={() => void refreshDownloaded()}
+        />
+      )}
     </div>
   )
 }

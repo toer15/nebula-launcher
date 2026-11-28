@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import type { AppContext } from '../App'
 import type { MinecraftVersion } from '../types'
 import VersionCard from '../components/VersionCard'
+import VersionUninstallModal from '../components/VersionUninstallModal'
 
 type Filter = 'release' | 'snapshot' | 'old' | 'all'
 
@@ -14,6 +15,8 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [visible, setVisible] = useState(PAGE)
+  const [downloaded, setDownloaded] = useState<Set<string>>(new Set())
+  const [uninstallId, setUninstallId] = useState<string | null>(null)
 
   const load = async (force = false) => {
     setLoading(true)
@@ -21,6 +24,7 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
     try {
       const data = await window.nebula.versions.list(force)
       setVersions(data.versions)
+      setDownloaded(new Set(data.downloaded ?? []))
     } catch (err: any) {
       setError(err?.message ?? 'Could not load the version list')
     } finally {
@@ -36,6 +40,15 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
     setVisible(PAGE)
   }, [filter, query])
 
+  const refreshDownloaded = async () => {
+    try {
+      const data = await window.nebula.versions.list()
+      setDownloaded(new Set(data.downloaded ?? []))
+    } catch {
+      /* local files will refresh on the next full load */
+    }
+  }
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return versions.filter((v) => {
@@ -47,7 +60,9 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
     })
   }, [versions, filter, query])
 
-  const instanceFor = (version: string) => ctx.instances.find((i) => i.mcVersion === version)
+  const instanceFor = (version: string) =>
+    ctx.instances.find((i) => i.mcVersion === version && i.installed) ??
+    ctx.instances.find((i) => i.mcVersion === version)
 
   return (
     <div>
@@ -99,10 +114,12 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
                 <VersionCard
                   key={version.id}
                   version={version}
-                  installed={Boolean(instance)}
+                  installed={Boolean(instance?.installed)}
+                  downloaded={downloaded.has(version.id)}
                   onOpen={() => ctx.navigate({ name: 'version', id: version.id })}
-                  onInstall={() => ctx.openCreate(version.id)}
-                  onPlay={() => instance && ctx.navigate({ name: 'instance', id: instance.id })}
+                  onInstall={() => (instance ? void ctx.install(instance.id) : ctx.openCreate(version.id))}
+                  onPlay={() => instance?.installed && ctx.navigate({ name: 'instance', id: instance.id })}
+                  onUninstall={() => setUninstallId(version.id)}
                 />
               )
             })}
@@ -115,6 +132,15 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
             </div>
           )}
         </>
+      )}
+
+      {uninstallId && (
+        <VersionUninstallModal
+          ctx={ctx}
+          versionId={uninstallId}
+          onClose={() => setUninstallId(null)}
+          onUninstalled={() => void refreshDownloaded()}
+        />
       )}
     </div>
   )

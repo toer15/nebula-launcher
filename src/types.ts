@@ -57,10 +57,12 @@ export type NebulaApi = {
       latest: { release: string; snapshot: string }
       versions: MinecraftVersion[]
       installed: string[]
+      downloaded: string[]
     }>
     loaders: (loader: string, mcVersion: string) => Promise<LoaderOption[]>
     resolveVersion: (mcVersion: string, loader: string, loaderVersion?: string) => Promise<{ versionId: string; loaderVersion?: string }>
     details: (id: string) => Promise<VersionDetails>
+    uninstall: (id: string) => Promise<{ removed: boolean; freedBytes: number; affectedInstances: string[] }>
   }
   instances: {
     list: () => Promise<Instance[]>

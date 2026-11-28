@@ -19,7 +19,7 @@ export type DeviceCode = {
 // openid/profile/email let us read the Microsoft account email from the id_token
 // so the account menu can show it without a second consent screen.
 const SCOPE = 'XboxLive.signin offline_access openid profile email'
-const UA = 'NebulaLauncher/1.1.2'
+const UA = 'NebulaLauncher/1.1.3'
 
 function decodeJwtPayload(token?: string): Record<string, any> | null {
   if (!token) return null

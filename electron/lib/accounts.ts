@@ -34,7 +34,7 @@ type LiveMinecraftProfile = {
 
 const TOKEN_TTL = 1000 * 60 * 60 * 12
 const PROFILE_TTL = 1000 * 45
-const UA = 'NebulaLauncher/1.1.2'
+const UA = 'NebulaLauncher/1.1.3'
 
 const file = () => path.join(rootDir(), 'accounts.json')
 

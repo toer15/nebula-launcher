@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Boxes, Download, Layers, Loader2, Play, Plus, Sparkles } from 'lucide-react'
+import { ArrowLeft, Boxes, Download, Layers, Loader2, Play, Plus, Sparkles, Trash2 } from 'lucide-react'
 import type { AppContext } from '../App'
 import type { VersionDetails } from '../types'
 import heroArt from '../assets/hero.jpg'
 import { formatDate, hueFor, typeClass, typeLabel } from '../components/VersionCard'
+import VersionUninstallModal from '../components/VersionUninstallModal'
 
 function formatBytes(n?: number) {
   if (!n) return '—'
@@ -21,6 +22,7 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
   const [details, setDetails] = useState<VersionDetails | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [uninstallOpen, setUninstallOpen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -42,7 +44,9 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
     }
   }, [id])
 
-  const instance = ctx.instances.find((entry) => entry.mcVersion === id)
+  const instance =
+    ctx.instances.find((entry) => entry.mcVersion === id && entry.installed) ??
+    ctx.instances.find((entry) => entry.mcVersion === id)
   const type = details?.type ?? 'release'
 
   return (
@@ -135,7 +139,11 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
                     >
                       <Play size={14} /> Open instance
                     </button>
-                    <span className="muted">Already installed as “{instance.name}”.</span>
+                    <span className="muted">
+                      {instance.installed
+                        ? `Already installed as “${instance.name}”.`
+                        : `Open “${instance.name}” to download the game files again.`}
+                    </span>
                   </div>
                 ) : (
                   <button className="btn primary" onClick={() => ctx.openCreate(id)}>
@@ -143,6 +151,18 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
                   </button>
                 )}
               </div>
+
+              {instance?.installed && (
+                <div className="version-detail-card danger-zone">
+                  <h3>
+                    <Trash2 size={15} /> Downloaded files
+                  </h3>
+                  <p>Remove this version’s game and loader files. Instances, worlds, mods and settings are kept.</p>
+                  <button className="btn danger sm" onClick={() => setUninstallOpen(true)}>
+                    <Trash2 size={13} /> Uninstall files
+                  </button>
+                </div>
+              )}
 
               <div className="version-detail-card">
                 <h3>
@@ -165,6 +185,8 @@ export default function VersionDetail({ ctx, id }: { ctx: AppContext; id: string
           </div>
         </>
       ) : null}
+
+      {uninstallOpen && <VersionUninstallModal ctx={ctx} versionId={id} onClose={() => setUninstallOpen(false)} />}
     </div>
   )
 }

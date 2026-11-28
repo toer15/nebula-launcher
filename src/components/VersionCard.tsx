@@ -1,4 +1,4 @@
-import { Check, Download, Loader2, Play, Sparkles } from 'lucide-react'
+import { Check, Download, Loader2, Play, Sparkles, Trash2 } from 'lucide-react'
 import type { MinecraftVersion } from '../types'
 import heroArt from '../assets/hero.jpg'
 
@@ -62,18 +62,22 @@ export function versionBlurb(version: MinecraftVersion) {
 export default function VersionCard({
   version,
   installed,
+  downloaded = false,
   busy = false,
   onOpen,
   onInstall,
   onPlay,
+  onUninstall,
   compact = false,
 }: {
   version: MinecraftVersion
   installed: boolean
+  downloaded?: boolean
   busy?: boolean
   onOpen: (version: MinecraftVersion) => void
   onInstall: (version: MinecraftVersion) => void
   onPlay?: (version: MinecraftVersion) => void
+  onUninstall?: (version: MinecraftVersion) => void
   compact?: boolean
 }) {
   const hue = hueFor(version.id)
@@ -98,11 +102,13 @@ export default function VersionCard({
       <div className="version-body">
         <div className="version-title-row">
           <h3>{version.id}</h3>
-          {installed && (
+          {installed ? (
             <span className="badge installed">
               <Check size={11} /> Installed
             </span>
-          )}
+          ) : downloaded ? (
+            <span className="badge downloaded">Downloaded</span>
+          ) : null}
         </div>
         <p className="version-meta">
           {formatDate(version.releaseTime)} · {versionBlurb(version)}
@@ -141,6 +147,19 @@ export default function VersionCard({
           >
             <Sparkles size={13} /> Details
           </button>
+          {(installed || downloaded) && onUninstall && (
+            <button
+              className="btn ghost icon sm danger"
+              title={`Uninstall Minecraft ${version.id} files`}
+              aria-label={`Uninstall Minecraft ${version.id} files`}
+              onClick={(event) => {
+                event.stopPropagation()
+                onUninstall(version)
+              }}
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
         </div>
       </div>
     </article>

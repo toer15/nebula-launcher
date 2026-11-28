@@ -156,6 +156,10 @@ const demoInstances: Instance[] = [
   },
 ]
 
+const demoDownloaded = new Set(demoInstances.filter((instance) => instance.installed).map((instance) => instance.mcVersion))
+// A leftover download with no instance, so the preview also covers orphan cleanup.
+demoDownloaded.add('1.19.4')
+
 const demoContent: Record<string, InstalledContent[]> = {
   'demo-fabric': [
     { file: 'sodium-fabric-0.6.13.jar', projectId: 'AANobbMI', versionId: 'v1', title: 'Sodium', versionName: '0.6.13', kind: 'mod', enabled: true, installedAt: now },
@@ -256,7 +260,7 @@ const demoLogBodies: Record<string, string> = {
 let demoJavaRuntimes: JavaRuntime[] = []
 const demoJavaListeners = new Set<(payload: any) => void>()
 
-let demoUpdateState: UpdateState = { status: 'idle', currentVersion: '1.1.2-demo' }
+let demoUpdateState: UpdateState = { status: 'idle', currentVersion: '1.1.3-demo' }
 const emitDemoUpdate = (patch: Partial<UpdateState>) => {
   demoUpdateState = { ...demoUpdateState, ...patch }
   listeners.updates.forEach((fn) => fn(demoUpdateState))
@@ -453,7 +457,7 @@ export function installDemoBridge() {
 
   const api = {
     info: async () => ({
-      appVersion: '1.1.2-demo',
+      appVersion: '1.1.3-demo',
       platform: 'browser',
       userData: 'Preview mode — run `npm run dev` for the real launcher',
       totalInstances: demoInstances.length,
@@ -468,7 +472,7 @@ export function installDemoBridge() {
       },
     },
     versions: {
-      list: async (): Promise<{ latest: { release: string; snapshot: string }; versions: MinecraftVersion[]; installed: string[] }> => {
+      list: async (): Promise<{ latest: { release: string; snapshot: string }; versions: MinecraftVersion[]; installed: string[]; downloaded: string[] }> => {
         try {
           const res = await fetch('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json')
           if (res.ok) {
@@ -477,6 +481,7 @@ export function installDemoBridge() {
               latest: data.latest,
               versions: data.versions,
               installed: demoInstances.filter((i) => i.installed).map((i) => i.mcVersion),
+              downloaded: [...demoDownloaded],
             }
           }
         } catch {
@@ -486,6 +491,7 @@ export function installDemoBridge() {
           latest: { release: SAMPLE_RELEASES[0], snapshot: SAMPLE_SNAPSHOTS[0] },
           versions: sampleVersions(),
           installed: demoInstances.filter((i) => i.installed).map((i) => i.mcVersion),
+          downloaded: [...demoDownloaded],
         }
       },
       loaders: async (loader: string) => {
@@ -506,6 +512,16 @@ export function installDemoBridge() {
         versionId: mcVersion,
         loaderVersion,
       }),
+      uninstall: async (id: string) => {
+        const affected = demoInstances.filter((instance) => instance.mcVersion === id)
+        for (const instance of affected) instance.installed = false
+        const removed = demoDownloaded.delete(id)
+        return {
+          removed,
+          freedBytes: removed ? 184_000_000 : 0,
+          affectedInstances: affected.map((instance) => instance.id),
+        }
+      },
       details: async (id: string) => ({
         id,
         type: /^\d+w\d+[a-z]$/.test(id) ? 'snapshot' : 'release',
@@ -528,7 +544,8 @@ export function installDemoBridge() {
       }),
     },
     instances: {
-      list: async () => demoInstances,
+      // Return fresh objects so React sees a new snapshot after install/uninstall.
+      list: async () => demoInstances.map((instance) => ({ ...instance })),
       get: async (id: string) => demoInstances.find((i) => i.id === id) ?? null,
       create: async (input: any) => {
         const instance: Instance = {
@@ -598,7 +615,10 @@ export function installDemoBridge() {
         simulateInstall(instanceId, instance ? `${instance.mcVersion}${instance.loader !== 'vanilla' ? ` · ${instance.loader}` : ''}` : '')
         setTimeout(() => {
           const target = demoInstances.find((i) => i.id === instanceId)
-          if (target) target.installed = true
+          if (target) {
+            target.installed = true
+            demoDownloaded.add(target.mcVersion)
+          }
         }, 5400)
         return instance ?? null
       },
