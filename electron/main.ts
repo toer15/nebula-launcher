@@ -2,6 +2,7 @@ import { app, BrowserWindow, protocol, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { registerIpc } from './ipc'
+import { initUpdates } from './lib/updates'
 
 const isDev = !app.isPackaged
 let mainWindow: BrowserWindow | null = null
@@ -187,6 +188,7 @@ app.whenReady().then(() => {
   registerAppProtocol()
   registerIpc()
   createWindow()
+  initUpdates()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

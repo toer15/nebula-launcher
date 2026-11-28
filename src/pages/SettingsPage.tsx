@@ -1,13 +1,27 @@
 import { useEffect, useState } from 'react'
-import { Check, Coffee, Download, Loader2, Monitor, Palette, ShieldCheck, Sparkles, Users } from 'lucide-react'
+import {
+  Check,
+  Coffee,
+  Download,
+  ExternalLink,
+  Loader2,
+  Monitor,
+  Palette,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Users,
+} from 'lucide-react'
 import type { AppContext } from '../App'
-import type { JavaRuntime } from '../types'
+import { formatBytes, updateStatusLabel, useUpdateState } from '../lib/updates'
+import type { JavaRuntime, UpdateState } from '../types'
 
 const SECTIONS = [
   { key: 'appearance', label: 'Appearance', icon: Palette },
   { key: 'minecraft', label: 'Minecraft', icon: Monitor },
   { key: 'java', label: 'Java', icon: Coffee },
   { key: 'downloads', label: 'Downloads', icon: Download },
+  { key: 'updates', label: 'Updates', icon: RefreshCw },
   { key: 'launcher', label: 'Launcher', icon: Sparkles },
   { key: 'accounts', label: 'Accounts', icon: Users },
 ]
@@ -30,6 +44,8 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
   const [java, setJava] = useState<JavaRuntime[]>([])
   const [busy, setBusy] = useState(false)
   const [cfStatus, setCfStatus] = useState<{ configured: boolean; message?: string } | null>(null)
+  const update = useUpdateState()
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
 
   useEffect(() => {
     setDraft(ctx.settings)
@@ -63,6 +79,28 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
       ctx.notify(err?.message ?? 'Java download failed', 'error')
     } finally {
       setBusy(false)
+    }
+  }
+
+  const checkForUpdates = async () => {
+    setCheckingUpdate(true)
+    try {
+      const next = await window.nebula.updates.check()
+      if (next.status === 'not-available') ctx.notify('Nebula is up to date', 'success')
+      if (next.status === 'error') ctx.notify(next.error ?? 'Could not check for updates', 'error')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Could not check for updates', 'error')
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }
+
+  const installUpdate = async () => {
+    try {
+      const ok = await window.nebula.updates.install()
+      if (!ok) ctx.notify('The update is not ready to install yet', 'error')
+    } catch (err: any) {
+      ctx.notify(err?.message ?? 'Could not install the update', 'error')
     }
   }
 
@@ -314,6 +352,112 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
             </div>
           )}
 
+          {section === 'updates' && (
+            <div className="card">
+              <h2>Launcher updates</h2>
+              <p className="sub">
+                Nebula checks GitHub Releases when it starts, downloads new versions automatically and installs them
+                when you restart. No browser or website needed.
+              </p>
+
+              <div className="update-meta">
+                <div>
+                  <span>Current version</span>
+                  <b>v{ctx.info?.appVersion ?? '1.1.1'}</b>
+                </div>
+                <div>
+                  <span>Latest version</span>
+                  <b>
+                    {update?.availableVersion
+                      ? `v${update.availableVersion}`
+                      : update?.status === 'not-available'
+                        ? 'Up to date'
+                        : '—'}
+                  </b>
+                </div>
+                <div>
+                  <span>Status</span>
+                  <b className={update?.status === 'error' ? 'update-status-error' : undefined}>
+                    {updateStatusLabel(update)}
+                  </b>
+                </div>
+              </div>
+
+              {(update?.status === 'downloading' || update?.status === 'downloaded') && (
+                <div className="update-download">
+                  <div className="row" style={{ marginBottom: 6 }}>
+                    <span>
+                      {update.status === 'downloaded'
+                        ? 'Download complete'
+                        : `${Math.round(update.percent ?? 0)}% · ${formatBytes(update.transferred)} of ${formatBytes(update.total)}`}
+                    </span>
+                    <span style={{ marginLeft: 'auto' }}>{Math.round(update.percent ?? 0)}%</span>
+                  </div>
+                  <div className="progress">
+                    <i style={{ width: `${Math.max(2, Math.min(100, update.percent ?? 0))}%` }} />
+                  </div>
+                </div>
+              )}
+
+              {update?.status === 'downloaded' && (
+                <div className="row" style={{ gap: 8, marginTop: 14 }}>
+                  <button className="btn primary" onClick={installUpdate}>
+                    <RefreshCw size={14} /> Restart & install v{update.availableVersion}
+                  </button>
+                </div>
+              )}
+
+              <div className="row" style={{ gap: 8, marginTop: 16 }}>
+                <button
+                  className="btn primary"
+                  onClick={checkForUpdates}
+                  disabled={checkingUpdate || update?.status === 'checking' || update?.status === 'downloading'}
+                >
+                  {checkingUpdate || update?.status === 'checking' ? (
+                    <Loader2 size={14} className="spin" />
+                  ) : (
+                    <RefreshCw size={14} />
+                  )}
+                  {checkingUpdate || update?.status === 'checking' ? 'Checking…' : 'Check for updates'}
+                </button>
+                {(update?.status === 'available' ||
+                  (update?.status === 'error' && Boolean(update.availableVersion))) && (
+                  <button className="btn ghost" onClick={() => window.nebula.updates.download()}>
+                    <Download size={14} /> Download now
+                  </button>
+                )}
+                <button
+                  className="btn ghost"
+                  onClick={() =>
+                    window.nebula.shell.openExternal('https://github.com/toer15/nebula-launcher/releases/latest')
+                  }
+                >
+                  <ExternalLink size={14} /> GitHub Releases
+                </button>
+              </div>
+
+              {update?.error &&
+                (update.status === 'error' || update.status === 'disabled' || update.status === 'unsupported') && (
+                  <div className="hint" style={{ marginTop: 12 }}>
+                    {update.error}
+                  </div>
+                )}
+
+              {update?.releaseNotes && (
+                <div className="update-notes-wrap">
+                  <b>What's new{update.availableVersion ? ` in v${update.availableVersion}` : ''}</b>
+                  <pre className="update-notes">{update.releaseNotes}</pre>
+                </div>
+              )}
+
+              <div className="about-box" style={{ marginTop: 18 }}>
+                <b>Automatic updates</b>
+                <span>Checks GitHub on launch and every 4 hours.</span>
+                <span>Downloads run in the background; install on your next restart.</span>
+              </div>
+            </div>
+          )}
+
           {section === 'launcher' && (
             <div className="card">
               <h2>Launcher</h2>
@@ -337,7 +481,7 @@ export default function SettingsPage({ ctx, initialSection }: { ctx: AppContext;
               </div>
               <div className="about-box">
                 <b>Nebula Launcher</b>
-                <span>v{ctx.info?.appVersion ?? '1.1.0'} · Electron</span>
+                <span>v{ctx.info?.appVersion ?? '1.1.1'} · Electron</span>
                 <span className="mono">{ctx.info?.userData}</span>
               </div>
             </div>

@@ -142,6 +142,13 @@ const api = {
     clear: () => invoke('downloads:clear'),
     on: (cb: (items: any) => void) => subscribe('downloads:changed', cb),
   },
+  updates: {
+    get: () => invoke('updates:get'),
+    check: () => invoke('updates:check'),
+    download: () => invoke('updates:download'),
+    install: () => invoke('updates:install'),
+    onStatus: (cb: (payload: any) => void) => subscribe('updates:status', cb),
+  },
   shell: {
     openExternal: (url: string) => invoke('shell:openExternal', url),
   },

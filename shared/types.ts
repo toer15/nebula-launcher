@@ -208,6 +208,33 @@ export type LauncherInfo = {
   activeAccount?: Account | null
 }
 
+/* ---------------------------------------------------------------- updates */
+
+export type UpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'downloading'
+  | 'downloaded'
+  | 'not-available'
+  | 'error'
+  | 'disabled'
+  | 'unsupported'
+
+export type UpdateState = {
+  status: UpdateStatus
+  currentVersion: string
+  availableVersion?: string
+  releaseName?: string
+  releaseNotes?: string
+  releaseDate?: string
+  percent?: number
+  transferred?: number
+  total?: number
+  error?: string
+  checkedAt?: number
+}
+
 /* ------------------------------------------------------------------ skins */
 
 export type SkinEntry = {

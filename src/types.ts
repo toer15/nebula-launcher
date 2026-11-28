@@ -30,6 +30,7 @@ import type {
   SkinEntry,
   SkinModel,
   SkinPage,
+  UpdateState,
   VersionDetails,
   WorldSummary,
 } from '../shared/types'
@@ -195,6 +196,13 @@ export type NebulaApi = {
     cancel: (id: string) => Promise<boolean>
     clear: () => Promise<DownloadItem[]>
     on: (cb: (items: DownloadItem[]) => void) => () => void
+  }
+  updates: {
+    get: () => Promise<UpdateState>
+    check: () => Promise<UpdateState>
+    download: () => Promise<UpdateState>
+    install: () => Promise<boolean>
+    onStatus: (cb: (state: UpdateState) => void) => () => void
   }
   shell: {
     openExternal: (url: string) => Promise<boolean>

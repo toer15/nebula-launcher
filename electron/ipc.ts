@@ -67,10 +67,11 @@ import { configDir, listConfigs, readConfig, writeConfig } from './lib/configs'
 import { listLogs, logsDir, readLog } from './lib/logs'
 import { addResourcePack, resourcePackList, setResourcePackOrder } from './lib/options'
 import { getInstanceStats } from './lib/stats'
+import { checkForUpdates, downloadUpdate, getUpdateState, installUpdate } from './lib/updates'
 
 const installs = new Map<string, AbortController>()
 const processes = new Map<string, { child: ChildProcess; startedAt: number }>()
-const UA = 'NebulaLauncher/1.1.0'
+const UA = 'NebulaLauncher/1.1.1'
 
 function progressToDownload(id: string, progress: Progress) {
   updateDownload(id, {
@@ -862,6 +863,13 @@ export function registerIpc() {
   })
 
   ipcMain.handle('debug:paths', () => ({ root: rootDir(), meta: metaDir(), instances: instancesDir() }))
+
+  /* ---------------------------------------------------------------- updates */
+
+  ipcMain.handle('updates:get', () => getUpdateState())
+  ipcMain.handle('updates:check', () => checkForUpdates())
+  ipcMain.handle('updates:download', () => downloadUpdate())
+  ipcMain.handle('updates:install', () => installUpdate())
 }
 
 export function activeProcesses() {

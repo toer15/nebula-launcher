@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-export const USER_AGENT = 'NebulaLauncher/1.1.0 (Electron; Minecraft launcher)'
+export const USER_AGENT = 'NebulaLauncher/1.1.1 (Electron; Minecraft launcher)'
 
 export async function fetchJson<T = any>(url: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {

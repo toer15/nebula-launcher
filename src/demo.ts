@@ -19,6 +19,7 @@ import type {
   MinecraftVersion,
   ScreenshotSummary,
   Settings,
+  UpdateState,
   WorldSummary,
 } from './types'
 
@@ -27,6 +28,7 @@ const listeners = {
   log: new Set<(p: any) => void>(),
   exit: new Set<(p: any) => void>(),
   downloads: new Set<(p: any) => void>(),
+  updates: new Set<(p: any) => void>(),
 }
 
 const emit = {
@@ -254,6 +256,12 @@ const demoLogBodies: Record<string, string> = {
 let demoJavaRuntimes: JavaRuntime[] = []
 const demoJavaListeners = new Set<(payload: any) => void>()
 
+let demoUpdateState: UpdateState = { status: 'idle', currentVersion: '1.1.1-demo' }
+const emitDemoUpdate = (patch: Partial<UpdateState>) => {
+  demoUpdateState = { ...demoUpdateState, ...patch }
+  listeners.updates.forEach((fn) => fn(demoUpdateState))
+}
+
 let demoSettings: Settings = {
   username: 'Tommy',
   memoryMb: 4096,
@@ -440,7 +448,7 @@ export function installDemoBridge() {
 
   const api = {
     info: async () => ({
-      appVersion: '1.1.0-demo',
+      appVersion: '1.1.1-demo',
       platform: 'browser',
       userData: 'Preview mode — run `npm run dev` for the real launcher',
       totalInstances: demoInstances.length,
@@ -1025,6 +1033,62 @@ export function installDemoBridge() {
       },
       microsoftPoll: async () => {
         throw new Error('Microsoft sign-in is only available in the desktop app.')
+      },
+    },
+    updates: {
+      get: async () => demoUpdateState,
+      check: async () => {
+        if (
+          demoUpdateState.status === 'checking' ||
+          demoUpdateState.status === 'downloading' ||
+          demoUpdateState.status === 'downloaded'
+        ) {
+          return demoUpdateState
+        }
+        emitDemoUpdate({ status: 'checking', error: undefined })
+        await new Promise((resolve) => window.setTimeout(resolve, 600))
+
+        // Use ?demoUpdate=1 in the browser preview to exercise the whole flow.
+        if (!new URLSearchParams(window.location.search).has('demoUpdate')) {
+          emitDemoUpdate({ status: 'not-available', checkedAt: Date.now() })
+          return demoUpdateState
+        }
+
+        const total = 82_472_756
+        emitDemoUpdate({
+          status: 'available',
+          availableVersion: '1.2.0',
+          releaseName: 'Nebula Launcher 1.2.0',
+          releaseNotes: '• Automatic GitHub updates in the launcher\n• Faster instance loading\n• Bug fixes',
+          checkedAt: Date.now(),
+          percent: 0,
+          transferred: 0,
+          total,
+        })
+        window.setTimeout(() => {
+          let percent = 0
+          emitDemoUpdate({ status: 'downloading', percent: 0, transferred: 0, total })
+          const timer = window.setInterval(() => {
+            percent = Math.min(100, percent + 7 + Math.random() * 5)
+            emitDemoUpdate({
+              status: percent >= 100 ? 'downloaded' : 'downloading',
+              percent,
+              transferred: Math.round((total * percent) / 100),
+              total,
+            })
+            if (percent >= 100) window.clearInterval(timer)
+          }, 450)
+        }, 650)
+        return demoUpdateState
+      },
+      download: async () => demoUpdateState,
+      install: async () => {
+        emitDemoUpdate({ status: 'idle', availableVersion: undefined, releaseName: undefined, releaseNotes: undefined })
+        return true
+      },
+      onStatus: (cb: (state: UpdateState) => void) => {
+        listeners.updates.add(cb)
+        return () => listeners.updates.delete(cb)
       },
     },
     shell: {

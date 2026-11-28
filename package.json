@@ -1,6 +1,6 @@
 {
   "name": "nebula-launcher",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Nebula Launcher — a professional Minecraft launcher with Modrinth integration",
   "main": "dist-electron/main.cjs",
   "author": "Tommy",
@@ -44,6 +44,12 @@
     "appId": "com.tommy.nebula",
     "productName": "Nebula Launcher",
     "copyright": "Copyright © 2026 Nebula Launcher",
+    "publish": {
+      "provider": "github",
+      "owner": "toer15",
+      "repo": "nebula-launcher",
+      "releaseType": "release"
+    },
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -92,5 +98,8 @@
     "portable": {
       "artifactName": "NebulaLauncher-Portable-${version}.${ext}"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

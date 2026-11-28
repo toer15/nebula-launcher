@@ -3,6 +3,7 @@ import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
 import Toasts, { type ToastItem } from './components/Toast'
 import JavaNotice from './components/JavaNotice'
+import UpdateNotice from './components/UpdateNotice'
 import CreateInstanceModal from './components/CreateInstanceModal'
 import Home from './pages/Home'
 import Versions from './pages/Versions'
@@ -428,6 +429,7 @@ export default function App() {
           <TopBar ctx={ctx} query={query} setQuery={setQuery} />
           <div className="content">
             <JavaNotice ctx={ctx} />
+            <UpdateNotice ctx={ctx} />
             {route.name === 'home' && <Home ctx={ctx} />}
             {route.name === 'versions' && <Versions ctx={ctx} query={query} />}
             {route.name === 'modrinth' && (
