@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  AlertTriangle,
   Archive,
   ArrowLeft,
   ArrowRight,
@@ -17,6 +18,7 @@ import {
   Gauge,
   Globe,
   HardDrive,
+  Info,
   Layers,
   Loader2,
   Package,
@@ -52,6 +54,7 @@ import type {
 import heroArt from '../assets/hero.jpg'
 import Modal from '../components/Modal'
 import { hueFor } from '../components/VersionCard'
+import { installedContentCompatibility } from '../lib/compat'
 
 const TABS = [
   { key: 'overview', label: 'Overview', icon: Gauge },
@@ -181,7 +184,12 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
 
   const loadContent = async () => {
     try {
-      setContent(await window.nebula.content.list(id))
+      const list = await window.nebula.content.list(id)
+      setContent(list)
+      // Existing installs may predate stored compatibility metadata. Show the
+      // list immediately, then fill in supported versions when they arrive.
+      const enriched = await window.nebula.content.enrich(id).catch(() => null)
+      if (enriched) setContent(enriched)
     } catch {
       setContent([])
     }
@@ -464,6 +472,9 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
   const renderContentTab = (kind: InstallableKind) => {
     const copy = CONTENT_COPY[kind === 'mod' ? 'mods' : kind === 'resourcepack' ? 'resourcepacks' : kind === 'shader' ? 'shaders' : 'datapacks']
     const items = filteredContent(kind)
+    const incompatible = items.filter(
+      (item) => installedContentCompatibility(instance, item).status === 'incompatible',
+    )
     return (
       <div className="tab-panel">
         <div className="panel-head">
@@ -501,6 +512,23 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
             </button>
           </div>
         </div>
+
+        {incompatible.length > 0 && (
+          <div className="card compat-warning">
+            <ShieldAlert size={17} />
+            <div>
+              <b>
+                {plural(incompatible.length, 'item is', 'items are')} not compatible with{' '}
+                {instance.mcVersion}
+                {instance.loader !== 'vanilla' ? ` ${instance.loader}` : ''}
+              </b>
+              <span>
+                They are greyed out below. Each row lists the Minecraft versions that build supports — disable or
+                remove it, or switch this version to one of those releases.
+              </span>
+            </div>
+          </div>
+        )}
 
         {kind === 'resourcepack' && packOrder.length > 0 && (
           <div className="card order-card">
@@ -577,47 +605,77 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
           </div>
         ) : (
           <div className="list">
-            {items.map((item) => (
-              <div key={`${item.world ?? ''}-${item.file}`} className="list-row content-row">
-                {item.iconUrl ? (
-                  <img src={item.iconUrl} alt="" loading="lazy" />
-                ) : (
-                  <div className="icon-fallback">
-                    {item.kind === 'mod' ? (
-                      <Puzzle size={15} />
-                    ) : item.kind === 'resourcepack' ? (
-                      <Package size={15} />
-                    ) : item.kind === 'shader' ? (
-                      <Sparkles size={15} />
-                    ) : (
-                      <Database size={15} />
-                    )}
+            {items.map((item) => {
+              const compat = installedContentCompatibility(instance, item)
+              const notCompatible = compat.status === 'incompatible'
+              return (
+                <div
+                  key={`${item.world ?? ''}-${item.file}`}
+                  className={`list-row content-row${notCompatible ? ' incompatible' : ''}`}
+                >
+                  {item.iconUrl ? (
+                    <img src={item.iconUrl} alt="" loading="lazy" />
+                  ) : (
+                    <div className="icon-fallback">
+                      {item.kind === 'mod' ? (
+                        <Puzzle size={15} />
+                      ) : item.kind === 'resourcepack' ? (
+                        <Package size={15} />
+                      ) : item.kind === 'shader' ? (
+                        <Sparkles size={15} />
+                      ) : (
+                        <Database size={15} />
+                      )}
+                    </div>
+                  )}
+                  <div className="info">
+                    <b title={item.title}>{item.title}</b>
+                    <span>
+                      {item.versionName} · {item.file}
+                      {item.world ? ` · world ${item.world}` : ''}
+                    </span>
+                    <span className={`compat-line ${compat.status}`} title={compat.title}>
+                      {notCompatible ? (
+                        <AlertTriangle size={11} />
+                      ) : compat.status === 'compatible' ? (
+                        <Check size={11} />
+                      ) : (
+                        <Info size={11} />
+                      )}
+                      {compat.detail}
+                    </span>
                   </div>
-                )}
-                <div className="info">
-                  <b title={item.title}>{item.title}</b>
-                  <span>
-                    {item.versionName} · {item.file}
-                    {item.world ? ` · world ${item.world}` : ''}
-                    {item.world ? ` · world ${item.world}` : ''}
+                  {notCompatible && (
+                    <span className="badge incompat" title={compat.notice}>
+                      Incompatible
+                    </span>
+                  )}
+                  <span className={`badge${item.enabled ? ' installed' : ''}`}>
+                    {item.enabled ? 'Enabled' : 'Disabled'}
                   </span>
+                  <button
+                    className={`toggle${item.enabled ? ' on' : ''}`}
+                    disabled={notCompatible && !item.enabled}
+                    title={
+                      notCompatible
+                        ? compat.notice ?? 'This build does not support this Minecraft version'
+                        : item.enabled
+                          ? 'Disable'
+                          : 'Enable'
+                    }
+                    onClick={() =>
+                      act(`toggle-${item.file}`, async () => {
+                        await window.nebula.content.toggle(id, item.file, item.world)
+                        await loadContent()
+                      })
+                    }
+                  />
+                  <button className="btn danger sm" title="Remove from this version" onClick={() => removeContent(item)}>
+                    <Trash2 size={13} /> Remove
+                  </button>
                 </div>
-                <span className={`badge${item.enabled ? ' installed' : ''}`}>{item.enabled ? 'Enabled' : 'Disabled'}</span>
-                <button
-                  className={`toggle${item.enabled ? ' on' : ''}`}
-                  title={item.enabled ? 'Disable' : 'Enable'}
-                  onClick={() =>
-                    act(`toggle-${item.file}`, async () => {
-                      await window.nebula.content.toggle(id, item.file, item.world)
-                      await loadContent()
-                    })
-                  }
-                />
-                <button className="btn danger sm" title="Remove from this version" onClick={() => removeContent(item)}>
-                  <Trash2 size={13} /> Remove
-                </button>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

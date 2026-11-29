@@ -647,6 +647,47 @@
   opacity: 0.62;
 }
 
+.mod-row.incompatible {
+  border-color: rgba(240, 162, 75, 0.28);
+  background: rgba(240, 162, 75, 0.035);
+}
+
+.mod-row.incompatible .mod-icon {
+  filter: grayscale(0.9);
+  opacity: 0.55;
+}
+
+.mod-row.incompatible .mod-info {
+  opacity: 0.62;
+}
+
+.mod-row.incompatible .mod-title b {
+  color: var(--muted);
+}
+
+.mod-compat {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.mod-compat.incompatible {
+  color: #f0a24b;
+}
+
+.mod-compat svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.mod-compat span {
+  overflow-wrap: anywhere;
+}
+
 .mod-icon {
   width: 40px;
   height: 40px;
@@ -1808,6 +1849,12 @@
   color: #fca5a5;
 }
 
+.badge.incompat {
+  background: rgba(240, 162, 75, 0.14);
+  border-color: rgba(240, 162, 75, 0.38);
+  color: #f0a24b;
+}
+
 .badge.java {
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.35);
@@ -2358,6 +2405,66 @@
   margin-top: 2px;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.content-row.incompatible {
+  opacity: 0.72;
+  background: rgba(240, 162, 75, 0.035);
+  border-color: rgba(240, 162, 75, 0.24);
+}
+
+.content-row.incompatible > img,
+.content-row.incompatible .icon-fallback {
+  filter: grayscale(0.9);
+  opacity: 0.55;
+}
+
+.content-row .info .compat-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.content-row .info .compat-line.incompatible {
+  color: #f0a24b;
+}
+
+.content-row .info .compat-line svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.compat-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-color: rgba(240, 162, 75, 0.3);
+  background: rgba(240, 162, 75, 0.05);
+}
+
+.compat-warning > svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: #f0a24b;
+}
+
+.compat-warning b {
+  display: block;
+  font-size: 12.5px;
+  margin-bottom: 2px;
+}
+
+.compat-warning span {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
 }
 
 .card-head {

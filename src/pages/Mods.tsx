@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Boxes, Database, Download, ExternalLink, FolderOpen, Loader2, Package, Puzzle, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Boxes, Check, Database, Download, ExternalLink, FolderOpen, Info, Loader2, Package, Puzzle, RefreshCw, Search, Sparkles, Trash2 } from 'lucide-react'
 import type { AppContext } from '../App'
 import type { ContentKind, InstalledContent, Instance } from '../types'
+import { installedContentCompatibility } from '../lib/compat'
 
 type Row = { instance: Instance; entry: InstalledContent }
 
@@ -26,7 +27,9 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
   const [checking, setChecking] = useState(false)
   const [updates, setUpdates] = useState<Record<string, { latest: string; current: string }>>({})
 
+  const loadSeq = useRef(0)
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     setLoading(true)
     try {
       const lists = await Promise.all(
@@ -35,9 +38,38 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
           entries: await window.nebula.content.list(instance.id).catch(() => [] as InstalledContent[]),
         })),
       )
+      if (seq !== loadSeq.current) return
       setRows(lists.flatMap((item) => item.entries.map((entry) => ({ instance: item.instance, entry }))))
-    } finally {
       setLoading(false)
+
+      // Installs made before compatibility metadata existed get filled in from
+      // the provider (or the jar/zip itself) and then persisted. Existing rows
+      // stay visible while that runs, so slow networks never block the page.
+      const enriched = await Promise.all(
+        ctx.instances.map((instance) =>
+          window.nebula.content.enrich(instance.id).catch(() => null as InstalledContent[] | null),
+        ),
+      )
+      if (seq !== loadSeq.current) return
+      const byInstance = new Map<string, InstalledContent[]>()
+      ctx.instances.forEach((instance, index) => {
+        const list = enriched[index]
+        if (list) byInstance.set(instance.id, list)
+      })
+      if (byInstance.size === 0) return
+      setRows((current) =>
+        current.map((row) => {
+          const entry = byInstance
+            .get(row.instance.id)
+            ?.find(
+              (item) =>
+                item.file === row.entry.file && item.kind === row.entry.kind && item.world === row.entry.world,
+            )
+          return entry ? { ...row, entry } : row
+        }),
+      )
+    } finally {
+      if (seq === loadSeq.current) setLoading(false)
     }
   }, [ctx.instances])
 
@@ -139,7 +171,7 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
       <div className="page-head">
         <div>
           <h1>Mods</h1>
-          <p>Everything installed across your versions — toggle, update or remove it here.</p>
+          <p>Everything installed across your versions. Builds that cannot run on their version are greyed out and list the versions they do support.</p>
         </div>
         <div className="spacer" />
         <button className="btn" onClick={checkUpdates} disabled={checking || ctx.instances.length === 0}>
@@ -193,8 +225,13 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
           {visible.map((row) => {
             const id = keyOf(row.instance.id, row.entry.file)
             const pending = updates[id]
+            const compat = installedContentCompatibility(row.instance, row.entry)
+            const incompatible = compat.status === 'incompatible'
             return (
-              <div key={id} className={`mod-row${row.entry.enabled ? '' : ' disabled'}`}>
+              <div
+                key={id}
+                className={`mod-row${row.entry.enabled ? '' : ' disabled'}${incompatible ? ' incompatible' : ''}`}
+              >
                 {row.entry.iconUrl ? (
                   <img className="mod-icon" src={row.entry.iconUrl} alt="" loading="lazy" />
                 ) : (
@@ -218,6 +255,11 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
                     <b title={row.entry.title}>{row.entry.title}</b>
                     {row.entry.provider && <span className={`badge provider ${row.entry.provider}`}>{row.entry.provider}</span>}
                     {pending && <span className="badge update">update {pending.latest}</span>}
+                    {incompatible && (
+                      <span className="badge incompat" title={compat.notice}>
+                        Incompatible
+                      </span>
+                    )}
                     {!row.entry.enabled && <span className="badge">disabled</span>}
                   </div>
                   <div className="mod-sub">
@@ -225,10 +267,29 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
                     {row.instance.mcVersion}
                     {row.instance.loader !== 'vanilla' ? ` · ${row.instance.loader}` : ''}
                   </div>
+                  <div className={`mod-compat ${compat.status}`} title={compat.title}>
+                    {incompatible ? (
+                      <AlertTriangle size={11} />
+                    ) : compat.status === 'compatible' ? (
+                      <Check size={11} />
+                    ) : (
+                      <Info size={11} />
+                    )}
+                    <span>{compat.detail}</span>
+                  </div>
                 </div>
 
                 <div className="mod-actions">
-                  <button className={`toggle${row.entry.enabled ? ' on' : ''}`} disabled={busy === id} onClick={() => toggle(row)} title="Enable or disable" />
+                  <button
+                    className={`toggle${row.entry.enabled ? ' on' : ''}`}
+                    disabled={busy === id || (incompatible && !row.entry.enabled)}
+                    onClick={() => toggle(row)}
+                    title={
+                      incompatible
+                        ? compat.notice ?? 'This build does not support this Minecraft version'
+                        : 'Enable or disable'
+                    }
+                  />
                   {pending && (
                     <button className="btn sm" disabled={busy === id} onClick={() => update(row)}>
                       {busy === id ? <Loader2 size={12} className="spin" /> : <Download size={12} />} Update

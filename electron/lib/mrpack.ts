@@ -178,6 +178,7 @@ export async function installMrpack(
       enabled: true,
       installedAt: Date.now(),
       size: entry.fileSize,
+      ...(source ? { provider: 'modrinth' as const } : { provider: 'manual' as const }),
     })
   }
 

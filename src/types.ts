@@ -161,6 +161,7 @@ export type NebulaApi = {
   }
   content: {
     list: (instanceId: string) => Promise<InstalledContent[]>
+    enrich: (instanceId: string) => Promise<InstalledContent[]>
     install: (instanceId: string, projectId: string, versionId: string, world?: string) => Promise<InstalledContent>
     toggle: (instanceId: string, file: string, world?: string) => Promise<boolean>
     remove: (instanceId: string, file: string, world?: string) => Promise<boolean>

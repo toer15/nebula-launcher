@@ -99,6 +99,7 @@ const api = {
   },
   content: {
     list: (instanceId: string) => invoke('content:list', instanceId),
+    enrich: (instanceId: string) => invoke('content:enrich', instanceId),
     install: (instanceId: string, projectId: string, versionId: string, world?: string) =>
       invoke('content:install', instanceId, projectId, versionId, world),
     toggle: (instanceId: string, file: string, world?: string) => invoke('content:toggle', instanceId, file, world),

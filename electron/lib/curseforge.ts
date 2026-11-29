@@ -11,6 +11,7 @@ import type {
   CurseForgeStatus,
   Progress,
 } from '../../shared/types'
+import { curseforgeFields } from './content-fields'
 import { downloadFile, formatBytes } from './http'
 import { addContent } from './instances'
 import { contentDir } from './mods'
@@ -294,6 +295,7 @@ export async function installCurseForgeContent(
     installedAt: Date.now(),
     size,
     provider: 'curseforge',
+    ...curseforgeFields(file, kind),
     ...(kind === 'datapack' && world ? { world } : {}),
   })
 
@@ -428,6 +430,7 @@ export async function installCurseForgePack(
         installedAt: Date.now(),
         size: cfFile.fileLength,
         provider: 'curseforge',
+        ...curseforgeFields(cfFile, 'mod'),
       })
     } catch {
       /* a single blocked file should not stop the whole pack */

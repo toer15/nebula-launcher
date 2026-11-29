@@ -54,6 +54,12 @@ export type InstalledContent = {
   sourceUrl?: string
   /** World folder for data packs. */
   world?: string
+  /** Minecraft versions this exact file supports, when known. */
+  gameVersions?: string[]
+  /** Version expression for files that declare a range instead of a list. */
+  gameVersionRange?: string
+  /** Mod loaders this exact file supports (mods only). */
+  loaders?: string[]
 }
 
 export type SkinModel = 'classic' | 'slim'

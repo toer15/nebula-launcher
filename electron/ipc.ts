@@ -40,6 +40,8 @@ import {
 import { installMrpack } from './lib/mrpack'
 import { createInstance, deleteInstance, duplicateInstance, getInstance, listInstances, readMeta, removeContentEntry, updateInstance } from './lib/instances'
 import { contentDir, copyContent, listContent, recordContent, removeContent, toggleContent } from './lib/mods'
+import { enrichContent, readLocalCompatibility } from './lib/content-compat'
+import { curseforgeFields, modrinthFields, type ContentCompatibilityFields } from './lib/content-fields'
 import { ensureDirs, gameDir, instanceDir, instancesDir, luantiDir, metaDir, rootDir, versionsDir } from './lib/paths'
 import { getSettings, setSettings } from './lib/store'
 import {
@@ -401,6 +403,7 @@ export function registerIpc() {
   })
 
   ipcMain.handle('content:list', (_e, instanceId: string) => listContent(instanceId))
+  ipcMain.handle('content:enrich', (_e, instanceId: string) => enrichContent(instanceId))
 
   const resolveDatapackWorld = async (instanceId: string, requested?: string): Promise<string> => {
     const worlds = await listWorlds(instanceId)
@@ -521,6 +524,7 @@ export function registerIpc() {
         author: undefined,
         provider: 'modrinth',
         world: targetWorld,
+        ...modrinthFields(version, kind),
       }
       recordContent(instanceId, entry)
       if (kind === 'resourcepack') addResourcePack(instanceId, file.filename)
@@ -560,6 +564,7 @@ export function registerIpc() {
       let versionName = entry.versionName
       let versionId = entry.versionId
       let fileId = entry.fileId
+      let fields: ContentCompatibilityFields = {}
 
       if (entry.provider === 'curseforge' && entry.projectId) {
         const files = await getModFiles(Number(entry.projectId), {
@@ -572,6 +577,7 @@ export function registerIpc() {
         versionName = next.displayName
         versionId = String(next.id)
         fileId = String(next.id)
+        fields = curseforgeFields(next, entry.kind)
         const url = await fileDownloadUrl(Number(entry.projectId), next)
         const dir = contentDir(instanceId, entry.kind, entry.world)
         fs.mkdirSync(dir, { recursive: true })
@@ -593,6 +599,7 @@ export function registerIpc() {
         fileName = primary.filename
         versionName = next.version_number || next.name
         versionId = next.id
+        fields = modrinthFields(next, entry.kind)
         const dir = contentDir(instanceId, entry.kind, entry.world)
         fs.mkdirSync(dir, { recursive: true })
         const res = await fetch(primary.url, { headers: { 'User-Agent': UA } })
@@ -607,7 +614,15 @@ export function registerIpc() {
         removeContentEntry(instanceId, entry.file, entry.world)
       }
 
-      const updated: InstalledContent = { ...entry, file: fileName, versionId, fileId, versionName, installedAt: Date.now() }
+      const updated: InstalledContent = {
+        ...entry,
+        ...fields,
+        file: fileName,
+        versionId,
+        fileId,
+        versionName,
+        installedAt: Date.now(),
+      }
       recordContent(instanceId, updated)
       finishDownload(download.id, 'done')
       return updated
@@ -1051,7 +1066,8 @@ export function registerIpc() {
     const imported: InstalledContent[] = []
     for (const source of result.filePaths) {
       const file = path.basename(source)
-      fs.copyFileSync(source, path.join(dir, file))
+      const destination = path.join(dir, file)
+      fs.copyFileSync(source, destination)
       const entry: InstalledContent = {
         file,
         projectId: '',
@@ -1064,6 +1080,7 @@ export function registerIpc() {
         size: fs.statSync(source).size,
         provider: 'manual',
         world: targetWorld,
+        ...(readLocalCompatibility(destination, kind) ?? {}),
       }
       recordContent(id, entry)
       imported.push(entry)

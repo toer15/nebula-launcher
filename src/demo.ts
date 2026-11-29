@@ -981,6 +981,7 @@ export function installDemoBridge() {
     },
     content: {
       list: async (instanceId: string) => demoContent[instanceId] ?? [],
+      enrich: async (instanceId: string) => demoContent[instanceId] ?? [],
       install: async (instanceId: string, projectId: string, versionId: string) => {
         let project: any = null
         let version: any = null
