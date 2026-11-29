@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { Check, Download, Loader2, Play, Sparkles } from 'lucide-react'
 import type { MinecraftVersion } from '../types'
 import heroArt from '../assets/hero.jpg'
@@ -59,7 +60,7 @@ export function versionBlurb(version: MinecraftVersion) {
   return 'Minecraft build'
 }
 
-export default function VersionCard({
+function VersionCard({
   version,
   installed,
   downloaded = false,
@@ -150,3 +151,5 @@ export default function VersionCard({
     </article>
   )
 }
+
+export default memo(VersionCard)

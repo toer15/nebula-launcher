@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
 import Toasts, { type ToastItem } from './components/Toast'
@@ -133,6 +133,12 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false)
   const authChecked = useRef(false)
   const pendingDownloads = useRef(new Set<string>())
+  const logQueue = useRef<Record<string, string[]>>({})
+  const logTimer = useRef<number | null>(null)
+  const progressQueue = useRef<Record<string, Progress>>({})
+  const progressTimer = useRef<number | null>(null)
+  const downloadQueue = useRef<DownloadItem[] | null>(null)
+  const downloadTimer = useRef<number | null>(null)
   const routeRef = useRef(route)
   routeRef.current = route
 
@@ -231,9 +237,19 @@ export default function App() {
   }, [refreshProfile, refreshAccounts])
 
   useEffect(() => {
-    const offDownloads = window.nebula.downloads.on((items) => setDownloads(items))
+    // Downloads send an event for every chunk. Coalescing them keeps the whole
+    // app from re-rendering dozens of times a second during a big install.
+    const offDownloads = window.nebula.downloads.on((items) => {
+      downloadQueue.current = items
+      if (downloadTimer.current != null) return
+      downloadTimer.current = window.setTimeout(() => {
+        downloadTimer.current = null
+        if (downloadQueue.current) setDownloads(downloadQueue.current)
+      }, 100)
+    })
     return () => {
       offDownloads()
+      if (downloadTimer.current != null) window.clearTimeout(downloadTimer.current)
     }
   }, [])
 
@@ -243,30 +259,60 @@ export default function App() {
   }, [settings?.theme, settings?.accent])
 
   useEffect(() => {
+    const flushProgress = () => {
+      progressTimer.current = null
+      const queued = progressQueue.current
+      progressQueue.current = {}
+      const ids = Object.keys(queued)
+      if (ids.length === 0) return
+      setStates((prev) => {
+        const next = { ...prev }
+        for (const instanceId of ids) {
+          next[instanceId] = { ...(next[instanceId] ?? EMPTY_STATE), progress: queued[instanceId] }
+        }
+        return next
+      })
+    }
+
+    const flushLogs = () => {
+      logTimer.current = null
+      const queued = logQueue.current
+      logQueue.current = {}
+      const ids = Object.keys(queued)
+      if (ids.length === 0) return
+      setStates((prev) => {
+        const next = { ...prev }
+        for (const instanceId of ids) {
+          const current = next[instanceId] ?? EMPTY_STATE
+          next[instanceId] = { ...current, logs: [...current.logs, ...queued[instanceId]].slice(-400) }
+        }
+        return next
+      })
+    }
+
     const offProgress = window.nebula.on.installProgress((payload) => {
-      setStates((prev) => ({
-        ...prev,
-        [payload.instanceId]: {
-          ...(prev[payload.instanceId] ?? EMPTY_STATE),
-          progress: {
-            stage: payload.stage,
-            detail: payload.detail,
-            current: payload.current,
-            total: payload.total,
-          },
-        },
-      }))
+      progressQueue.current[payload.instanceId] = {
+        stage: payload.stage,
+        detail: payload.detail,
+        current: payload.current,
+        total: payload.total,
+      }
+      if (progressTimer.current == null) {
+        progressTimer.current = window.setTimeout(flushProgress, 80)
+      }
     })
 
     const offLog = window.nebula.on.launchLog((payload) => {
-      setStates((prev) => {
-        const current = prev[payload.instanceId] ?? EMPTY_STATE
-        const logs = [...current.logs, payload.line].slice(-400)
-        return { ...prev, [payload.instanceId]: { ...current, logs } }
-      })
+      const queue = logQueue.current[payload.instanceId] ?? (logQueue.current[payload.instanceId] = [])
+      queue.push(payload.line)
+      if (logTimer.current == null) {
+        logTimer.current = window.setTimeout(flushLogs, 100)
+      }
     })
 
     const offExit = window.nebula.on.launchExit((payload) => {
+      flushProgress()
+      flushLogs()
       setStates((prev) => ({
         ...prev,
         [payload.instanceId]: { ...(prev[payload.instanceId] ?? EMPTY_STATE), running: false },
@@ -279,12 +325,18 @@ export default function App() {
       offProgress()
       offLog()
       offExit()
+      if (progressTimer.current != null) window.clearTimeout(progressTimer.current)
+      if (logTimer.current != null) window.clearTimeout(logTimer.current)
     }
   }, [notify, refresh])
 
   const navigate = useCallback((next: Route) => {
-    setRoute(next)
-    if (next.name === 'luanti') setQuery('')
+    // Route changes are interruptible, so a heavy page never blocks the click
+    // feedback or the previous screen's paint.
+    startTransition(() => {
+      setRoute(next)
+      if (next.name === 'luanti') setQuery('')
+    })
     const scroller = document.querySelector('.content')
     if (scroller) scroller.scrollTop = 0
   }, [])

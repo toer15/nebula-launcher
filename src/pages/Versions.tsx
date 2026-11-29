@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowDownWideNarrow,
   ArrowUpWideNarrow,
@@ -151,23 +151,32 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
     return { releases, snapshots, historical }
   }, [versions])
 
-  const openVersion = (version: MinecraftVersion) => {
-    ctx.navigate({ name: 'version', id: version.id })
-  }
+  const openVersion = useCallback(
+    (version: MinecraftVersion) => {
+      ctx.navigate({ name: 'version', id: version.id })
+    },
+    [ctx.navigate],
+  )
 
-  const installVersion = async (version: MinecraftVersion) => {
-    setBusyId(version.id)
-    try {
-      await ctx.downloadVersion(version.id)
-    } finally {
-      setBusyId(null)
-    }
-  }
+  const installVersion = useCallback(
+    async (version: MinecraftVersion) => {
+      setBusyId(version.id)
+      try {
+        await ctx.downloadVersion(version.id)
+      } finally {
+        setBusyId(null)
+      }
+    },
+    [ctx.downloadVersion],
+  )
 
-  const playVersion = (version: MinecraftVersion) => {
-    const instance = instanceFor(version.id)
-    if (instance) ctx.navigate({ name: 'instance', id: instance.id })
-  }
+  const playVersion = useCallback(
+    (version: MinecraftVersion) => {
+      const instance = ctx.instances.find((entry) => entry.mcVersion === version.id && entry.installed)
+      if (instance) ctx.navigate({ name: 'instance', id: instance.id })
+    },
+    [ctx.instances, ctx.navigate],
+  )
 
   const saveRename = async () => {
     if (!renameId) return

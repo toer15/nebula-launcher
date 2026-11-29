@@ -45,29 +45,33 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
       // Installs made before compatibility metadata existed get filled in from
       // the provider (or the jar/zip itself) and then persisted. Existing rows
       // stay visible while that runs, so slow networks never block the page.
-      const enriched = await Promise.all(
-        ctx.instances.map((instance) =>
-          window.nebula.content.enrich(instance.id).catch(() => null as InstalledContent[] | null),
-        ),
-      )
-      if (seq !== loadSeq.current) return
-      const byInstance = new Map<string, InstalledContent[]>()
-      ctx.instances.forEach((instance, index) => {
-        const list = enriched[index]
-        if (list) byInstance.set(instance.id, list)
-      })
-      if (byInstance.size === 0) return
-      setRows((current) =>
-        current.map((row) => {
-          const entry = byInstance
-            .get(row.instance.id)
-            ?.find(
-              (item) =>
-                item.file === row.entry.file && item.kind === row.entry.kind && item.world === row.entry.world,
-            )
-          return entry ? { ...row, entry } : row
-        }),
-      )
+      // Deferring it keeps the initial render and first click responsive.
+      const instances = ctx.instances
+      window.setTimeout(async () => {
+        const enriched = await Promise.all(
+          instances.map((instance) =>
+            window.nebula.content.enrich(instance.id).catch(() => null as InstalledContent[] | null),
+          ),
+        )
+        if (seq !== loadSeq.current) return
+        const byInstance = new Map<string, InstalledContent[]>()
+        instances.forEach((instance, index) => {
+          const list = enriched[index]
+          if (list) byInstance.set(instance.id, list)
+        })
+        if (byInstance.size === 0) return
+        setRows((current) =>
+          current.map((row) => {
+            const entry = byInstance
+              .get(row.instance.id)
+              ?.find(
+                (item) =>
+                  item.file === row.entry.file && item.kind === row.entry.kind && item.world === row.entry.world,
+              )
+            return entry ? { ...row, entry } : row
+          }),
+        )
+      }, 140)
     } finally {
       if (seq === loadSeq.current) setLoading(false)
     }

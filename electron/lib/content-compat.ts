@@ -217,16 +217,28 @@ function resourcePackCompatibility(zip: AdmZip): ContentCompatibilityFields | nu
 }
 
 /** Reads version/loader metadata straight out of an installed jar or zip. */
-export function readLocalCompatibility(
+export async function readLocalCompatibility(
   filePath: string,
   kind: ContentKind,
-): ContentCompatibilityFields | null {
+): Promise<ContentCompatibilityFields | null> {
   if (kind === 'world' || kind === 'shader') return null
-  if (!fs.existsSync(filePath)) return null
+
+  let buffer: Buffer
+  try {
+    const stat = await fs.promises.stat(filePath)
+    // A huge archive would freeze the main process while AdmZip reads it. Mods
+    // and packs are almost always far below this, so skip only the outliers.
+    if (!stat.isFile() || stat.size > 64 * 1024 * 1024) return null
+    // Read off the main thread; parsing only the zip directory and the small
+    // metadata entry then costs a fraction of the old synchronous full read.
+    buffer = await fs.promises.readFile(filePath)
+  } catch {
+    return null
+  }
 
   let zip: AdmZip
   try {
-    zip = new AdmZip(filePath)
+    zip = new AdmZip(buffer)
   } catch {
     return null
   }
@@ -247,7 +259,6 @@ async function lookupCompatibility(
   const key = cacheKey(entry)
   if (lookupCache.has(key)) return lookupCache.get(key) ?? null
 
-  const local = readLocalCompatibility(archivePath(instanceId, entry), entry.kind)
   let remote: ContentCompatibilityFields | null = null
 
   try {
@@ -262,6 +273,15 @@ async function lookupCompatibility(
   } catch {
     // Offline, a removed project or a missing CurseForge key: the local file
     // metadata is still enough to grey the entry out correctly.
+  }
+
+  // Read the archive only when the provider did not disclose versions. Most
+  // installed files have remote metadata, so this avoids opening hundreds of
+  // jars synchronously on the main process during a library refresh.
+  let local: ContentCompatibilityFields | null = null
+  if (!remote?.gameVersions?.length && !remote?.gameVersionRange) {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    local = await readLocalCompatibility(archivePath(instanceId, entry), entry.kind)
   }
 
   const merged = mergeFields(remote, local)

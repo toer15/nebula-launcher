@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Archive,
@@ -163,6 +163,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
   const [logs, setLogs] = useState<LogSummary[]>([])
   const [runtimes, setRuntimes] = useState<JavaRuntime[]>([])
   const [packOrder, setPackOrder] = useState<string[]>([])
+  const enrichSeq = useRef(0)
 
   const [selectedConfig, setSelectedConfig] = useState<ConfigSummary | null>(null)
   const [configText, setConfigText] = useState('')
@@ -183,15 +184,20 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
   } | null>(null)
 
   const loadContent = async () => {
+    const seq = ++enrichSeq.current
     try {
       const list = await window.nebula.content.list(id)
+      if (seq !== enrichSeq.current) return
       setContent(list)
-      // Existing installs may predate stored compatibility metadata. Show the
-      // list immediately, then fill in supported versions when they arrive.
-      const enriched = await window.nebula.content.enrich(id).catch(() => null)
-      if (enriched) setContent(enriched)
+      // Existing installs may predate stored compatibility metadata. Fill it
+      // in after the page has painted and the click has been handled.
+      window.setTimeout(async () => {
+        if (seq !== enrichSeq.current) return
+        const enriched = await window.nebula.content.enrich(id).catch(() => null)
+        if (enriched && seq === enrichSeq.current) setContent(enriched)
+      }, 160)
     } catch {
-      setContent([])
+      if (seq === enrichSeq.current) setContent([])
     }
   }
   const loadStats = async () => {
@@ -258,17 +264,30 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
 
   useEffect(() => {
     void loadContent()
-    void loadStats()
-    void loadWorlds()
-    window.nebula.java
-      .list()
-      .then(setRuntimes)
-      .catch(() => setRuntimes([]))
+    // Let the page paint before kicking off the disk-size walk. Worlds are
+    // loaded by the tab that shows them, not during instance navigation.
+    const statsTimer = window.setTimeout(() => void loadStats(), 80)
+    return () => window.clearTimeout(statsTimer)
   }, [id, instance?.installed])
 
   // A Java runtime installed from the global banner must unlock Play here too.
   useEffect(() => {
-    if (ctx.info?.javaRuntimes?.length) setRuntimes(ctx.info.javaRuntimes)
+    if (ctx.info?.javaRuntimes?.length) {
+      setRuntimes(ctx.info.javaRuntimes)
+      return
+    }
+    let cancelled = false
+    window.nebula.java
+      .list()
+      .then((list) => {
+        if (!cancelled) setRuntimes(list)
+      })
+      .catch(() => {
+        if (!cancelled) setRuntimes([])
+      })
+    return () => {
+      cancelled = true
+    }
   }, [ctx.info?.javaRuntimes])
 
   useEffect(() => {

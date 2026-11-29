@@ -296,12 +296,26 @@ function loaderListLabel(loaders: string[]): string {
   return loaders.map(labelFor).join(' / ')
 }
 
+const installedCache = new WeakMap<InstalledContent, { key: string; result: InstalledCompatibility }>()
+
 /**
  * Compatibility of an already-installed file with the version that owns it.
  * Uses the metadata stored at install time (or read back from the file) and
  * only returns `incompatible` when the author actually declared a mismatch.
  */
 export function installedContentCompatibility(
+  target: Instance | undefined,
+  entry: InstalledContent,
+): InstalledCompatibility {
+  const key = target ? `${target.id}|${target.mcVersion}|${target.loader}` : 'none'
+  const cached = installedCache.get(entry)
+  if (cached && cached.key === key) return cached.result
+  const result = computeInstalledCompatibility(target, entry)
+  installedCache.set(entry, { key, result })
+  return result
+}
+
+function computeInstalledCompatibility(
   target: Instance | undefined,
   entry: InstalledContent,
 ): InstalledCompatibility {

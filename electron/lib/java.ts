@@ -11,6 +11,12 @@ const execFileAsync = promisify(execFile)
 
 const JAVA_EXE = process.platform === 'win32' ? 'java.exe' : 'java'
 
+// Listing runtimes starts every candidate JVM. Several screens ask for the
+// same list while navigating, so keep the answer briefly instead of spawning
+// a fresh `java -version` for each request.
+let javaCache: { at: number; customPath: string; data: JavaRuntime[] } | null = null
+const JAVA_CACHE_MS = 30_000
+
 export async function readJavaVersion(javaPath: string): Promise<JavaRuntime | null> {
   try {
     const { stderr, stdout } = await execFileAsync(javaPath, ['-version'], { timeout: 15000 })
@@ -66,6 +72,11 @@ export function systemJavaCandidates(): string[] {
 }
 
 export async function listJava(customPath?: string): Promise<JavaRuntime[]> {
+  const cachePath = customPath ?? ''
+  if (javaCache && javaCache.customPath === cachePath && Date.now() - javaCache.at < JAVA_CACHE_MS) {
+    return javaCache.data
+  }
+
   const runtimes: JavaRuntime[] = []
   const seen = new Set<string>()
 
@@ -86,7 +97,9 @@ export async function listJava(customPath?: string): Promise<JavaRuntime[]> {
   }
   for (const candidate of systemJavaCandidates()) await add(candidate, 'system')
 
-  return runtimes.sort((a, b) => b.major - a.major)
+  const sorted = runtimes.sort((a, b) => b.major - a.major)
+  javaCache = { at: Date.now(), customPath: cachePath, data: sorted }
+  return sorted
 }
 
 type AdoptiumAsset = {
@@ -132,6 +145,7 @@ export async function downloadJava(major: number, onProgress?: (percent: number,
   if (!exe) throw new Error('Java runtime was extracted but no java executable was found.')
   const info = await readJavaVersion(exe)
   if (!info) throw new Error('Downloaded Java runtime could not be started.')
+  javaCache = null
   onProgress?.(100, 'Java ready')
   return { ...info, source: 'managed' }
 }

@@ -1080,7 +1080,7 @@ export function registerIpc() {
         size: fs.statSync(source).size,
         provider: 'manual',
         world: targetWorld,
-        ...(readLocalCompatibility(destination, kind) ?? {}),
+        ...((await readLocalCompatibility(destination, kind)) ?? {}),
       }
       recordContent(id, entry)
       imported.push(entry)

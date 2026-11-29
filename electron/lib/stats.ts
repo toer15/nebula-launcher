@@ -1,19 +1,30 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import type { InstanceStats } from '../../shared/types'
 import { gameDir } from './paths'
 import { listContent } from './mods'
-import { listWorlds } from './worlds'
 import { listBackups } from './backups'
 import { listScreenshots } from './screenshots'
 import { getInstance } from './instances'
 import { dirSizeBytesCached } from './dir-size'
 
+function countWorlds(id: string): number {
+  // The overview only needs the number of world folders. Reading every
+  // level.dat and walking each world's size is reserved for the Worlds tab,
+  // where the user explicitly asked for it.
+  try {
+    const saves = path.join(gameDir(id), 'saves')
+    return fs.readdirSync(saves, { withFileTypes: true }).filter((entry) => entry.isDirectory()).length
+  } catch {
+    return 0
+  }
+}
+
 export async function getInstanceStats(id: string): Promise<InstanceStats> {
   const instance = getInstance(id)
   const content = listContent(id)
-  const [worlds, diskBytes] = await Promise.all([
-    listWorlds(id),
-    dirSizeBytesCached(gameDir(id)),
-  ])
+  const worlds = countWorlds(id)
+  const diskBytes = await dirSizeBytesCached(gameDir(id))
   const backups = listBackups(id)
   const screenshots = listScreenshots(id)
 
@@ -24,7 +35,7 @@ export async function getInstanceStats(id: string): Promise<InstanceStats> {
     resourcePacks: count('resourcepack'),
     shaders: count('shader'),
     datapacks: count('datapack'),
-    worlds: worlds.length,
+    worlds,
     screenshots: screenshots.length,
     backups: backups.length,
     diskBytes,

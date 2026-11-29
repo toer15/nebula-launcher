@@ -1225,8 +1225,7 @@
   padding: 14px 16px;
   border-radius: 14px;
   border: 1px solid var(--border);
-  background: rgba(8, 7, 15, 0.45);
-  backdrop-filter: blur(8px);
+  background: rgba(8, 7, 15, 0.82);
 }
 
 .library-stat span {
@@ -1436,9 +1435,8 @@
   font-weight: 650;
   letter-spacing: 0.04em;
   text-transform: capitalize;
-  background: rgba(8, 7, 15, 0.62);
+  background: rgba(8, 7, 15, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(6px);
 }
 
 .instance-sub {

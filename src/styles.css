@@ -93,8 +93,7 @@ textarea {
   padding: 0 12px 0 16px;
   -webkit-app-region: drag;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-  background: rgba(8, 7, 15, 0.72);
-  backdrop-filter: blur(14px);
+  background: #0a0813;
   position: relative;
   z-index: 40;
 }
@@ -290,8 +289,7 @@ textarea {
   gap: 12px;
   padding: 0 26px;
   border-bottom: 1px solid var(--border);
-  background: rgba(8, 7, 15, 0.55);
-  backdrop-filter: blur(12px);
+  background: #0a0813;
 }
 
 .search {
@@ -1323,8 +1321,7 @@ select.select {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(4, 3, 9, 0.72);
-  backdrop-filter: blur(6px);
+  background: rgba(4, 3, 9, 0.86);
   display: grid;
   place-items: center;
   z-index: 100;
@@ -1742,4 +1739,41 @@ select.select {
 .about-box b {
   color: var(--text);
   font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- performance */
+
+/* Off-screen cards keep their layout size but skip painting and layout work
+   until they scroll near the viewport. Long lists stay fluid while scrolling. */
+.version-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 270px;
+}
+.content-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 110px;
+}
+.instance-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 290px;
+}
+.pack-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
+}
+.skin-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
+}
+.mod-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+.list-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
+}
+.download-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 100px;
 }
