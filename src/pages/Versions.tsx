@@ -259,7 +259,7 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
         <div className="instance-grid" style={{ marginBottom: 30 }}>
           {ctx.instances.map((instance) => {
             const progress = ctx.states[instance.id]?.progress
-            const installing = progress && progress.stage !== 'Done'
+            const installing = progress && progress.stage !== 'Done' && progress.stage !== 'Error'
             return (
               <div
                 key={instance.id}

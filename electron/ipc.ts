@@ -474,8 +474,10 @@ export function registerIpc() {
       recordContent(instanceId, entry)
       if (kind === 'resourcepack') addResourcePack(instanceId, file.filename)
       finishDownload(download.id, 'done')
+      send({ stage: 'Done', detail: file.filename, current: 1, total: 1 })
       return entry
     } catch (err: any) {
+      send({ stage: 'Error', detail: err?.message ?? 'Install failed', current: 0, total: 1 })
       finishDownload(download.id, 'failed', err?.message ?? 'Install failed')
       throw err
     }
@@ -638,7 +640,7 @@ export function registerIpc() {
         installed: false,
       })
       enableBundledResourcePacks(instance.id)
-      send({ stage: 'Modpack files ready', detail: `${fileName ?? 'pack'} — installing loader`, current: 1, total: 1 })
+      send({ stage: 'Done', detail: fileName ?? 'Modpack ready', current: 1, total: 1 })
       finishDownload(download.id, 'done')
       return getInstance(instance.id)
     } catch (err: any) {
@@ -692,8 +694,24 @@ export function registerIpc() {
       finishDownload(download.id, 'done')
       const entry = listContent(instanceId).find((c) => c.file === result.file)
       if (!entry) throw new Error('The file was downloaded but could not be registered.')
+      event.sender.send('install:progress', {
+        instanceId,
+        stage: 'Done',
+        detail: result.file,
+        current: 1,
+        total: 1,
+        at: Date.now(),
+      })
       return entry
     } catch (err: any) {
+      event.sender.send('install:progress', {
+        instanceId,
+        stage: 'Error',
+        detail: err?.message ?? 'Install failed',
+        current: 0,
+        total: 1,
+        at: Date.now(),
+      })
       finishDownload(download.id, 'failed', err?.message ?? 'Install failed')
       throw err
     }
@@ -735,9 +753,11 @@ export function registerIpc() {
         installed: false,
       })
       enableBundledResourcePacks(instance.id)
+      send({ stage: 'Done', detail: 'Modpack ready', current: 1, total: 1 })
       finishDownload(download.id, 'done')
       return getInstance(instance.id)
     } catch (err: any) {
+      send({ stage: 'Error', detail: err?.message ?? 'Modpack install failed', current: 0, total: 1 })
       finishDownload(download.id, 'failed', err?.message ?? 'Modpack install failed')
       throw err
     }

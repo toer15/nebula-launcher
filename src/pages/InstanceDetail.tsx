@@ -687,7 +687,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
         </div>
       </div>
 
-      {progress && (
+      {progress && installing && (
         <div className="install-panel">
           <div className="row" style={{ marginBottom: 8 }}>
             <b style={{ fontSize: 13 }}>{progress.stage}</b>
@@ -696,7 +696,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
               {percent}%
             </span>
           </div>
-          <div className={`progress${progress.stage === 'Done' ? '' : ' indeterminate'}`}>
+          <div className={`progress${percent < 100 ? ' indeterminate' : ''}`}>
             <i style={{ width: `${percent}%` }} />
           </div>
         </div>
