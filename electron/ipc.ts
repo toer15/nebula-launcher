@@ -569,7 +569,7 @@ export function registerIpc() {
       if (entry.provider === 'curseforge' && entry.projectId) {
         const files = await getModFiles(Number(entry.projectId), {
           gameVersion: instance.mcVersion,
-          loader: instance.loader === 'vanilla' ? undefined : instance.loader,
+          loader: entry.kind === 'mod' && instance.loader !== 'vanilla' ? instance.loader : undefined,
         })
         const next = files.find((f) => String(f.id) !== String(entry.fileId))
         if (!next) throw new Error('Already up to date.')
@@ -589,7 +589,7 @@ export function registerIpc() {
       } else {
         const versions = await getVersions(entry.projectId, {
           mcVersion: instance.mcVersion,
-          loader: instance.loader === 'vanilla' ? undefined : instance.loader,
+          loader: entry.kind === 'mod' && instance.loader !== 'vanilla' ? instance.loader : undefined,
         })
         const next = versions[0]
         if (!next) throw new Error('No compatible build for this instance.')
@@ -643,14 +643,14 @@ export function registerIpc() {
         if (entry.provider === 'curseforge' && entry.projectId) {
           const files = await getModFiles(Number(entry.projectId), {
             gameVersion: instance.mcVersion,
-            loader: instance.loader === 'vanilla' ? undefined : instance.loader,
+            loader: entry.kind === 'mod' && instance.loader !== 'vanilla' ? instance.loader : undefined,
           })
           const next = files.find((f) => String(f.id) !== String(entry.fileId))
           if (next) updates.push({ file: entry.file, latest: next.displayName, current: entry.versionName })
         } else if (entry.provider === 'modrinth' && entry.projectId) {
           const versions = await getVersions(entry.projectId, {
             mcVersion: instance.mcVersion,
-            loader: instance.loader === 'vanilla' ? undefined : instance.loader,
+            loader: entry.kind === 'mod' && instance.loader !== 'vanilla' ? instance.loader : undefined,
           })
           const next = versions[0]
           if (next && next.id !== entry.versionId) {

@@ -3,10 +3,22 @@ import type { Instance } from '../types'
 export async function installProjectToInstance(
   instance: Instance,
   projectId: string,
-  opts: { gameVersion?: string; loader?: string; world?: string } = {},
+  opts: {
+    kind: 'mod' | 'resourcepack' | 'shader' | 'datapack'
+    gameVersion?: string
+    loader?: string
+    world?: string
+  },
 ): Promise<{ file: string; title: string }> {
   const gameVersion = opts.gameVersion ?? instance.mcVersion
-  const loader = opts.loader ?? (instance.loader === 'vanilla' ? undefined : instance.loader)
+  // Shader packs, resource packs and data packs are not loaded by Fabric,
+  // Forge, Quilt or NeoForge. Sending the instance loader for those makes
+  // Modrinth return zero builds, even when the pack supports this Minecraft
+  // version. Only mods participate in loader filtering.
+  const loader =
+    opts.kind === 'mod'
+      ? opts.loader ?? (instance.loader === 'vanilla' ? undefined : instance.loader)
+      : undefined
 
   // The IPC bridge expects mcVersion/loader. Passing the raw Modrinth names
   // (game_versions/loaders) silently skipped filtering and installed the

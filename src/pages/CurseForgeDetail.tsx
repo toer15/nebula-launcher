@@ -94,15 +94,21 @@ export default function CurseForgeDetail({
 
   const loadFiles = useCallback(async () => {
     try {
-      const list = await window.nebula.curseforge.files(id, {
-        gameVersion: target?.mcVersion,
-        loader: target && target.loader !== 'vanilla' ? target.loader : undefined,
-      })
-      setFiles(list)
+      // Modpacks become their own version, so the currently selected instance
+      // must not filter their files. Packs, shaders and data packs also have
+      // no mod loader, so only mods use the loader filter.
+      const opts =
+        kind === 'modpack'
+          ? {}
+          : {
+              gameVersion: target?.mcVersion,
+              loader: kind === 'mod' && target && target.loader !== 'vanilla' ? target.loader : undefined,
+            }
+      setFiles(await window.nebula.curseforge.files(id, opts))
     } catch {
       setFiles([])
     }
-  }, [id, target?.mcVersion, target?.loader])
+  }, [id, kind, target?.mcVersion, target?.loader])
 
   useEffect(() => {
     loadFiles()
@@ -282,7 +288,7 @@ export default function CurseForgeDetail({
             <div className="hint" style={{ marginTop: 10 }}>
               {kind === 'modpack'
                 ? 'Modpacks install as their own version, with all their files included.'
-                : `Files are filtered to ${target ? `${target.mcVersion}${target.loader !== 'vanilla' ? ` · ${target.loader}` : ''}` : 'this version'} and are usable in-game once the download finishes.`}
+                : `Files are filtered to ${target ? `${target.mcVersion}${kind === 'mod' && target.loader !== 'vanilla' ? ` · ${target.loader}` : ''}` : 'this version'} and are usable in-game once the download finishes.`}
             </div>
             {compatible.length === 0 && compat.notice && (
               <div className="content-note" style={{ marginTop: 8 }}>

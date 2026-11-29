@@ -89,7 +89,7 @@ export default function Modrinth({
           type: kind,
           query: (localQuery || query).trim(),
           mcVersion: gameVersion || undefined,
-          loader: loader || undefined,
+          loader: kind === 'mod' ? loader || undefined : undefined,
           offset: nextPage * 20,
           limit: 20,
         })
@@ -152,8 +152,7 @@ export default function Modrinth({
     setBusyId(hit.project_id)
     try {
       await installProjectToInstance(target, hit.project_id, {
-        gameVersion: gameVersion || undefined,
-        loader: loader || undefined,
+        kind,
         world: kind === 'datapack' ? targetWorld : undefined,
       })
       await loadInstalled()
@@ -256,13 +255,15 @@ export default function Modrinth({
             </option>
           ))}
         </select>
-        <select className="select" style={{ width: 150 }} value={loader} onChange={(e) => setLoader(e.target.value)}>
-          <option value="">Any loader</option>
-          <option value="fabric">Fabric</option>
-          <option value="quilt">Quilt</option>
-          <option value="forge">Forge</option>
-          <option value="neoforge">NeoForge</option>
-        </select>
+        {kind === 'mod' && (
+          <select className="select" style={{ width: 150 }} value={loader} onChange={(e) => setLoader(e.target.value)}>
+            <option value="">Any loader</option>
+            <option value="fabric">Fabric</option>
+            <option value="quilt">Quilt</option>
+            <option value="forge">Forge</option>
+            <option value="neoforge">NeoForge</option>
+          </select>
+        )}
         <span className="muted" style={{ fontSize: 12, marginLeft: 'auto' }}>
           {loading ? 'Searching…' : `${formatCount(total)} results`}
         </span>

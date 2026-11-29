@@ -138,7 +138,7 @@ export default function CurseForge({
           kind,
           query: (localQuery || query).trim() || undefined,
           gameVersion: gameVersion || undefined,
-          loader: loader || undefined,
+          loader: kind === 'mod' ? loader || undefined : undefined,
           categoryId: categoryId ? Number(categoryId) : undefined,
           sort,
           index: nextPage * 20,
@@ -174,13 +174,17 @@ export default function CurseForge({
     }
     setBusyId(mod.id)
     try {
+      // Resource packs, shaders and data packs have no mod loader. Filtering
+      // them by Fabric/Forge hides every build even when the file supports
+      // the selected Minecraft version.
+      const loader = kind === 'mod' && target.loader !== 'vanilla' ? target.loader : undefined
       const files = await window.nebula.curseforge.files(mod.id, {
         gameVersion: target.mcVersion,
-        loader: target.loader === 'vanilla' ? undefined : target.loader,
+        loader,
       })
       const file = files[0]
       if (!file) {
-        throw new Error(`No CurseForge build for ${target.mcVersion}${target.loader !== 'vanilla' ? ` · ${target.loader}` : ''}.`)
+        throw new Error(`No CurseForge build for ${target.mcVersion}${loader ? ` · ${loader}` : ''}.`)
       }
       await window.nebula.curseforge.install(target.id, mod.id, file.id)
       await reload()
@@ -311,13 +315,15 @@ export default function CurseForge({
             </option>
           ))}
         </select>
-        <select className="select" style={{ width: 140 }} value={loader} onChange={(e) => setLoader(e.target.value)}>
-          <option value="">Any loader</option>
-          <option value="forge">Forge</option>
-          <option value="fabric">Fabric</option>
-          <option value="quilt">Quilt</option>
-          <option value="neoforge">NeoForge</option>
-        </select>
+        {kind === 'mod' && (
+          <select className="select" style={{ width: 140 }} value={loader} onChange={(e) => setLoader(e.target.value)}>
+            <option value="">Any loader</option>
+            <option value="forge">Forge</option>
+            <option value="fabric">Fabric</option>
+            <option value="quilt">Quilt</option>
+            <option value="neoforge">NeoForge</option>
+          </select>
+        )}
         <select className="select" style={{ width: 170 }} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
           <option value="">All categories</option>
           {categories.map((c) => (
