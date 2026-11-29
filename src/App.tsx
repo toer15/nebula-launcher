@@ -79,7 +79,6 @@ export type AppContext = {
   openAccountSetup: () => void
   notify: (message: string, kind?: 'info' | 'success' | 'error') => void
   install: (instanceId: string) => Promise<void>
-  downloadVersion: (mcVersion: string) => Promise<void>
   launch: (instanceId: string) => Promise<void>
   stop: (instanceId: string) => Promise<void>
   states: Record<string, LaunchState>
@@ -132,7 +131,6 @@ export default function App() {
   const [accountsLoaded, setAccountsLoaded] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const authChecked = useRef(false)
-  const pendingDownloads = useRef(new Set<string>())
   const logQueue = useRef<Record<string, string[]>>({})
   const logTimer = useRef<number | null>(null)
   const progressQueue = useRef<Record<string, Progress>>({})
@@ -364,45 +362,6 @@ export default function App() {
     [notify, refresh, refreshDownloads],
   )
 
-  /**
-   * One-click version download: reuses an existing version when there is one,
-   * otherwise creates a default-named instance and starts installing it right
-   * away, so the version is never picked twice.
-   */
-  const downloadVersion = useCallback(
-    async (mcVersion: string) => {
-      // A double click should not create two copies of the same version.
-      if (pendingDownloads.current.has(mcVersion)) return
-      pendingDownloads.current.add(mcVersion)
-      try {
-        const existing = instances.find((entry) => entry.mcVersion === mcVersion)
-        if (existing) {
-          navigate({ name: 'instance', id: existing.id })
-          if (!existing.installed) void install(existing.id)
-          return
-        }
-
-        const taken = new Set(instances.map((entry) => entry.name))
-        let name = `Minecraft ${mcVersion}`
-        for (let suffix = 2; taken.has(name); suffix++) name = `Minecraft ${mcVersion} ${suffix}`
-
-        const instance = await window.nebula.instances.create({
-          name,
-          mcVersion,
-          loader: 'vanilla',
-        })
-        await refresh()
-        navigate({ name: 'instance', id: instance.id })
-        void install(instance.id)
-      } catch (err: any) {
-        notify(err?.message ?? 'Could not create this version', 'error')
-      } finally {
-        pendingDownloads.current.delete(mcVersion)
-      }
-    },
-    [instances, install, navigate, notify, refresh],
-  )
-
   const launch = useCallback(
     async (instanceId: string) => {
       try {
@@ -479,7 +438,6 @@ export default function App() {
       openAccountSetup,
       notify,
       install,
-      downloadVersion,
       launch,
       stop,
       states,
@@ -506,7 +464,6 @@ export default function App() {
       openAccountSetup,
       notify,
       install,
-      downloadVersion,
       launch,
       stop,
       states,

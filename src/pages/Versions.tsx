@@ -74,7 +74,6 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
   const [collection, setCollection] = useState<Collection>('all')
   const [sort, setSort] = useState<Sort>('newest')
   const [visible, setVisible] = useState(PAGE)
-  const [busyId, setBusyId] = useState<string | null>(null)
   const [downloaded, setDownloaded] = useState<Set<string>>(new Set())
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -159,15 +158,12 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
   )
 
   const installVersion = useCallback(
-    async (version: MinecraftVersion) => {
-      setBusyId(version.id)
-      try {
-        await ctx.downloadVersion(version.id)
-      } finally {
-        setBusyId(null)
-      }
+    (version: MinecraftVersion) => {
+      // Always let the player choose the loader (Vanilla, Fabric, Quilt,
+      // Forge or NeoForge) before anything is downloaded for a new version.
+      ctx.openCreate(version.id)
     },
-    [ctx.downloadVersion],
+    [ctx.openCreate],
   )
 
   const playVersion = useCallback(
@@ -453,7 +449,6 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
                 version={version}
                 installed={installedVersions.has(version.id)}
                 downloaded={downloaded.has(version.id)}
-                busy={busyId === version.id}
                 onOpen={openVersion}
                 onInstall={installVersion}
                 onPlay={playVersion}

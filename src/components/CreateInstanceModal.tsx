@@ -92,21 +92,30 @@ export default function CreateInstanceModal({
     if (loader === 'vanilla') {
       setLoaderVersions([])
       setLoaderVersion('')
+      setLoadingLoaders(false)
       return
     }
+    let cancelled = false
     setLoadingLoaders(true)
+    setLoaderVersions([])
+    setLoaderVersion('')
     ;(async () => {
       try {
         const list = await window.nebula.versions.loaders(loader, mcVersion)
+        if (cancelled) return
         setLoaderVersions(list)
         setLoaderVersion(list[0]?.version ?? '')
       } catch {
+        if (cancelled) return
         setLoaderVersions([])
         setLoaderVersion('')
       } finally {
-        setLoadingLoaders(false)
+        if (!cancelled) setLoadingLoaders(false)
       }
     })()
+    return () => {
+      cancelled = true
+    }
   }, [loader, mcVersion])
 
   useEffect(() => {
@@ -116,8 +125,18 @@ export default function CreateInstanceModal({
     }
   }, [mcVersion, loader])
 
+  const loaderReady = loader === 'vanilla' || (!loadingLoaders && Boolean(loaderVersion))
+
   const submit = async () => {
     if (!mcVersion) return
+    if (!loaderReady) {
+      setError(
+        loader === 'vanilla'
+          ? 'Choose a Minecraft version first.'
+          : `No ${loader} build is available for Minecraft ${mcVersion}. Pick another loader or Minecraft version.`,
+      )
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -163,9 +182,9 @@ export default function CreateInstanceModal({
           <button className="btn ghost" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button className="btn primary" onClick={submit} disabled={busy || !mcVersion}>
+          <button className="btn primary" onClick={submit} disabled={busy || !mcVersion || !loaderReady}>
             {busy ? <Loader2 size={14} className="spin" /> : null}
-            Install
+            {busy ? 'Creating…' : 'Create & install'}
           </button>
         </>
       }
@@ -184,7 +203,7 @@ export default function CreateInstanceModal({
       {fixedVersion ? (
         <div className="field">
           <label>Minecraft version</label>
-          <div className="install-panel" style={{ margin: 0 }}>
+          <div className="install-panel" style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
             <strong>{initialVersion}</strong>
             <span>This version is already selected — no need to pick it again.</span>
           </div>
@@ -251,11 +270,15 @@ export default function CreateInstanceModal({
               className={`chip${loader === l.id ? ' active' : ''}`}
               onClick={() => setLoader(l.id)}
               type="button"
+              title={l.hint}
             >
               {l.label}
             </button>
           ))}
         </div>
+        <p className="hint" style={{ marginTop: 6 }}>
+          {LOADERS.find((entry) => entry.id === loader)?.hint}. You can change the loader later from the version’s settings.
+        </p>
       </div>
 
       {loader !== 'vanilla' && (
