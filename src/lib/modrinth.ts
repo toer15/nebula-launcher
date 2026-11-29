@@ -8,9 +8,15 @@ export async function installProjectToInstance(
   const gameVersion = opts.gameVersion ?? instance.mcVersion
   const loader = opts.loader ?? (instance.loader === 'vanilla' ? undefined : instance.loader)
 
+  // The IPC bridge expects mcVersion/loader. Passing the raw Modrinth names
+  // (game_versions/loaders) silently skipped filtering and installed the
+  // newest file — often a build for a completely different Minecraft version.
+  // Quilt loads Fabric mods, so ask for both instead of hiding Fabric-only
+  // builds from a Quilt version.
+  const loaders = loader ? (loader === 'quilt' ? ['quilt', 'fabric'] : [loader]) : []
   const versions = await window.nebula.modrinth.versions(projectId, {
-    game_versions: [gameVersion],
-    loaders: loader ? [loader] : [],
+    mcVersion: gameVersion,
+    loader: loaders,
   })
 
   const version = versions[0]

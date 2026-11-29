@@ -43,11 +43,12 @@ export async function getProjects(ids: string[]): Promise<ModrinthProject[]> {
 
 export async function getVersions(
   idOrSlug: string,
-  opts: { mcVersion?: string; loader?: string } = {},
+  opts: { mcVersion?: string; loader?: string | string[] } = {},
 ): Promise<ModrinthVersion[]> {
   const url = new URL(`${BASE}/project/${encodeURIComponent(idOrSlug)}/version`)
   if (opts.mcVersion) url.searchParams.set('game_versions', JSON.stringify([opts.mcVersion]))
-  if (opts.loader) url.searchParams.set('loaders', JSON.stringify([opts.loader]))
+  const loaders = Array.isArray(opts.loader) ? opts.loader : opts.loader ? [opts.loader] : []
+  if (loaders.length) url.searchParams.set('loaders', JSON.stringify(loaders))
   return (await fetchJson(url.toString())) as ModrinthVersion[]
 }
 

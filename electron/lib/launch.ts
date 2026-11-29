@@ -65,8 +65,15 @@ export function buildArguments(
   const game = gameDir(instance.id)
   const assets = assetsDir()
   const legacyAssets = legacyAssetsId(version)
+  const logConfig = version.logging?.client?.file
+    ? path.join(assetsDir(), 'log_configs', version.logging.client.file.id)
+    : undefined
 
   const placeholders: Record<string, string> = {
+    // Official launchers add logging.client.argument, which points at the
+    // downloaded log4j config. Without it Minecraft 1.12+ never writes
+    // logs/latest.log, so launches leave no diagnosable output behind.
+    path: logConfig ?? '',
     auth_player_name: auth.username,
     version_name: versionId,
     game_directory: game,
@@ -101,6 +108,9 @@ export function buildArguments(
     jvmArgs.push(...flattenArguments(version.arguments.jvm).map(substitute))
   } else {
     jvmArgs.push(`-Djava.library.path=${natives}`, '-cp', classpath)
+  }
+  if (version.logging?.client?.argument) {
+    jvmArgs.unshift(substitute(version.logging.client.argument))
   }
 
   // Per-version memory and JVM flags are set on the instance; the settings

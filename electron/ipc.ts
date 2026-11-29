@@ -437,6 +437,25 @@ export function registerIpc() {
       event.sender.send('install:progress', { instanceId, ...progress, at: Date.now() })
     }
 
+    // Never download a mod built for another Minecraft version or loader:
+    // such a file makes Fabric/Forge abort during startup, so the version
+    // would install successfully and then refuse to open.
+    if (kind === 'mod') {
+      const buildVersions = version.game_versions ?? []
+      if (buildVersions.length > 0 && !buildVersions.includes(instance.mcVersion)) {
+        throw new Error(
+          `That build is for Minecraft ${buildVersions.slice(-3).join(', ')}, not ${instance.mcVersion}. Pick a build for ${instance.mcVersion}.`,
+        )
+      }
+      const buildLoaders = (version.loaders ?? []).map((value) => value.toLowerCase())
+      if (instance.loader !== 'vanilla' && buildLoaders.length > 0) {
+        const accepted = instance.loader === 'quilt' ? ['quilt', 'fabric'] : [instance.loader]
+        if (!buildLoaders.some((loader) => accepted.includes(loader))) {
+          throw new Error(`That build is for ${buildLoaders.join(' / ')}, not ${instance.loader}.`)
+        }
+      }
+    }
+
     if (kind === 'mod') {
       const projectLoaders = (project as { loaders?: string[] }).loaders ?? []
       instance = await ensureModLoader(instance, [...projectLoaders, ...(version.loaders ?? [])], send)

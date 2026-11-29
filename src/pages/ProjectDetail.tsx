@@ -45,7 +45,25 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
       setLoading(true)
       setError(null)
       try {
-        const [p, v] = await Promise.all([window.nebula.modrinth.project(id), window.nebula.modrinth.versions(id, {})])
+        // Filter by the version the user is installing into. Without this the
+        // list starts with builds for other Minecraft versions (for example a
+        // 26.4 alpha of Mod Menu ahead of every 1.21.4 build).
+        const opts =
+          kind === 'modpack' || !target
+            ? {}
+            : {
+                mcVersion: target.mcVersion,
+                loader:
+                  kind === 'mod' && target.loader !== 'vanilla'
+                    ? target.loader === 'quilt'
+                      ? ['quilt', 'fabric']
+                      : target.loader
+                    : undefined,
+              }
+        const [p, v] = await Promise.all([
+          window.nebula.modrinth.project(id),
+          window.nebula.modrinth.versions(id, opts),
+        ])
         if (cancelled) return
         setProject(p)
         setVersions(v)
@@ -58,7 +76,7 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
     return () => {
       cancelled = true
     }
-  }, [id])
+  }, [id, kind, targetId, target?.mcVersion, target?.loader])
 
   const install = async (version: ModrinthVersion) => {
     if (kind === 'modpack') {
@@ -245,6 +263,11 @@ export default function ProjectDetail({ ctx, id, kind }: { ctx: AppContext; id: 
               </div>
             )}
             <div className="list">
+              {kind !== 'modpack' && versions.length === 0 && (
+                <div className="hint">
+                  No builds for {target ? `${target.mcVersion}${kind === 'mod' && target.loader !== 'vanilla' ? ` · ${target.loader}` : ''}` : 'this version'}.
+                </div>
+              )}
               {versions.slice(0, 12).map((version) => {
                 const added = kind === 'modpack' ? Boolean(pack) : Boolean(entry)
                 const matchesEntry = entry?.versionId === version.id

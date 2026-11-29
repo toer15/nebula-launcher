@@ -118,10 +118,23 @@ export async function getVersionJson(id: string): Promise<VersionJson> {
   return json
 }
 
+/**
+ * Libraries are the same artifact when group, artifact and classifier match,
+ * regardless of version. Loader metadata (Fabric's ASM, Forge's patched
+ * modules, ...) replaces the vanilla version instead of being added next to
+ * it. Keeping both put duplicate classes on the classpath, which Fabric
+ * rejects outright ("duplicate ASM classes found on classpath").
+ */
+function libraryKey(lib: Library): string {
+  const [group, artifact, , classifier] = (lib.name ?? '').split(':')
+  if (!group || !artifact) return lib.name
+  return `${group}:${artifact}${classifier ? `:${classifier}` : ''}`
+}
+
 function mergeLibraries(parent: Library[], child: Library[]): Library[] {
   const map = new Map<string, Library>()
-  for (const lib of parent) map.set(lib.name, lib)
-  for (const lib of child) map.set(lib.name, lib)
+  for (const lib of parent) map.set(libraryKey(lib), lib)
+  for (const lib of child) map.set(libraryKey(lib), lib)
   return [...map.values()]
 }
 
