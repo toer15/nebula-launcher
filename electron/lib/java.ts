@@ -157,9 +157,20 @@ export function javaMajorFor(mcVersion: string, requested?: number): number {
   if (requested) return requested
   const match = /^1\.(\d+)(?:\.(\d+))?/.exec(mcVersion)
   if (!match) {
-    // Old alpha/beta ids (a1.2.6, b1.7.3, rd-...) predate Java metadata and
-    // need Java 8. Weekly snapshots are modern unless the JSON says otherwise.
-    return /^\d{2}w\d{2}/.test(mcVersion) ? 21 : 8
+    // Weekly snapshot ids start with the year (13w24a = 2013). Old snapshots
+    // predate javaVersion metadata, but they still need the Java runtime from
+    // their era: Java 8 until 2020, 16 for 2021, 17 for 2022-2023, then 21.
+    // Never assume the newest Java just because the id is a snapshot.
+    const snapshot = /^(\d{2})w\d{2}/i.exec(mcVersion)
+    if (snapshot) {
+      const year = 2000 + Number(snapshot[1])
+      if (year >= 2024) return 21
+      if (year >= 2022) return 17
+      if (year >= 2021) return 16
+      return 8
+    }
+    // Old alpha/beta ids (a1.2.6, b1.7.3, rd-...) predate Java metadata too.
+    return 8
   }
   const minor = Number(match[1])
   const patch = Number(match[2] ?? 0)
