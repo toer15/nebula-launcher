@@ -2,14 +2,15 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import AdmZip from 'adm-zip'
 import type { Instance, LoaderOption, Progress } from '../../shared/types'
 import { downloadFile, fetchJson, fetchText } from './http'
 import { getManifest } from './mojang'
 import { clientJarPath, installVersion, isVersionComplete } from './install'
 import { updateInstance } from './instances'
-import { metaDir, versionsDir } from './paths'
+import { librariesDir, metaDir, versionsDir } from './paths'
 import { getSettings } from './store'
-import { resolveJava } from './java'
+import { javaMajorFor, resolveJava } from './java'
 
 const execFileAsync = promisify(execFile)
 
@@ -17,6 +18,9 @@ const FABRIC_META = 'https://meta.fabricmc.net/v2'
 const QUILT_META = 'https://meta.quiltmc.org/v3'
 const FORGE_PROMOS = 'https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json'
 const NEOFORGE_METADATA = 'https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml'
+// NeoForge for 1.20.1 was published as `net.neoforged:forge` before the
+// project renamed its artifact; newer versions use `net.neoforged:neoforge`.
+const NEOFORGE_LEGACY_METADATA = 'https://maven.neoforged.net/releases/net/neoforged/forge/maven-metadata.xml'
 
 export async function listLoaderVersions(loader: string, mcVersion: string): Promise<LoaderOption[]> {
   if (loader === 'fabric') {
@@ -41,16 +45,25 @@ export async function listLoaderVersions(loader: string, mcVersion: string): Pro
     if (results.length === 0) {
       const all = (await fetchJson('https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json')) as Record<string, string[]>
       const list = all[mcVersion] ?? []
-      return list.slice(-12).reverse().map((v) => ({ version: v, stable: false }))
+      // The metadata file stores full ids like "1.12.2-14.23.5.2859"; the
+      // installer URL is built from the Minecraft version plus the build only.
+      return list.slice(-12).reverse().map((v) => ({
+        version: v.startsWith(`${mcVersion}-`) ? v.slice(mcVersion.length + 1) : v,
+        stable: false,
+      }))
     }
     return results
   }
   if (loader === 'neoforge') {
-    const xml = await fetchText(NEOFORGE_METADATA)
+    const legacy = mcVersion === '1.20.1'
+    const xml = await fetchText(legacy ? NEOFORGE_LEGACY_METADATA : NEOFORGE_METADATA)
     const prefix = neoforgePrefix(mcVersion)
-    const versions = [...xml.matchAll(/<version>([^<]+)<\/version>/g)].map((m) => m[1])
+    const versions = [...xml.matchAll(/<version>([^<]+)<\/version>/g)]
+      .map((m) => m[1])
+      .map((v) => (legacy && v.startsWith(`${mcVersion}-`) ? v.slice(mcVersion.length + 1) : v))
+      .filter((v) => (legacy ? /^\d+(\.\d+)+/.test(v) : v.startsWith(prefix)))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
     return versions
-      .filter((v) => v.startsWith(prefix))
       .slice(-15)
       .reverse()
       .map((v) => ({ version: v, stable: !v.includes('-beta') }))
@@ -100,21 +113,74 @@ function ensureLauncherProfiles() {
   )
 }
 
-function installerJavaMajor(mcVersion: string): number {
-  const match = /^1\.(\d+)(?:\.(\d+))?/.exec(mcVersion)
-  if (!match) return 21
-  const minor = Number(match[1])
-  const patch = Number(match[2] ?? 0)
-  if (minor > 20 || (minor === 20 && patch >= 5)) return 21
-  if (minor >= 18) return 17
-  if (minor === 17) return 16
-  return 8
+/** Old Forge installers name their version folder differently from the
+ * `${mc}-forge-${build}` convention (for example the 1.7.10 installer writes
+ * `1.7.10-Forge10.13.4.1614-1.7.10`). Read the id the installer itself will
+ * create instead of guessing. */
+function installerVersionId(jar: string, fallback: string): string {
+  try {
+    const zip = new AdmZip(jar)
+    const direct = zip.getEntry('version.json')
+    if (direct) {
+      const parsed = JSON.parse(direct.getData().toString('utf8'))
+      if (typeof parsed?.id === 'string' && parsed.id) return parsed.id
+    }
+    const profile = zip.getEntry('install_profile.json')
+    if (profile) {
+      const parsed = JSON.parse(profile.getData().toString('utf8'))
+      const id = parsed?.versionInfo?.id ?? parsed?.install?.versionInfo?.id
+      if (typeof id === 'string' && id) return id
+    }
+  } catch {
+    /* Fall back to the conventional id. */
+  }
+  return fallback
+}
+
+/**
+ * Forge 1.7.10 through 1.11.2 ship an installer with no headless client mode.
+ * Their install profile contains everything needed, though: the full version
+ * JSON and the universal jar. Lay those down directly, exactly like the
+ * installer's client action would, then let installVersion fetch the rest.
+ */
+function installBundledForgeProfile(jarPath: string): string | null {
+  try {
+    const zip = new AdmZip(jarPath)
+    if (zip.getEntry('version.json')) return null
+    const profileEntry = zip.getEntry('install_profile.json')
+    if (!profileEntry) return null
+    const profile = JSON.parse(profileEntry.getData().toString('utf8'))
+    const info = profile?.versionInfo
+    const install = profile?.install
+    if (!info?.id || !install?.path) return null
+
+    const versionDir = path.join(versionsDir(), info.id)
+    fs.mkdirSync(versionDir, { recursive: true })
+    fs.writeFileSync(path.join(versionDir, `${info.id}.json`), JSON.stringify(info, null, 2), 'utf8')
+
+    const parts = String(install.path).split(':')
+    if (parts.length >= 3) {
+      const [group, artifact, version, classifier] = parts
+      const file = classifier ? `${artifact}-${version}-${classifier}.jar` : `${artifact}-${version}.jar`
+      const dest = classifier
+        ? path.join(librariesDir(), group.replace(/\./g, '/'), artifact, version, `${artifact}-${version}-${classifier}.jar`)
+        : path.join(librariesDir(), group.replace(/\./g, '/'), artifact, version, file)
+      const bundled = install.filePath ? zip.getEntry(String(install.filePath)) : null
+      if (bundled) {
+        fs.mkdirSync(path.dirname(dest), { recursive: true })
+        if (!fs.existsSync(dest)) fs.writeFileSync(dest, bundled.getData())
+      }
+    }
+    return info.id
+  } catch {
+    return null
+  }
 }
 
 async function runInstaller(
   jarUrl: string,
   fileName: string,
-  expectedId: string,
+  fallbackId: string,
   mcVersion: string,
   onDetail?: (detail: string) => void,
 ): Promise<string> {
@@ -124,11 +190,21 @@ async function runInstaller(
   onDetail?.('Downloading loader installer…')
   await downloadFile(jarUrl, jar, { skipExisting: false })
 
+  const bundledId = installBundledForgeProfile(jar)
+  if (bundledId) {
+    onDetail?.('Installing Forge profile…')
+    return bundledId
+  }
+
+  const expectedId = installerVersionId(jar, fallbackId)
   ensureLauncherProfiles()
-  const java = await resolveJava(installerJavaMajor(mcVersion))
+  const java = await resolveJava(javaMajorFor(mcVersion))
   onDetail?.('Running loader installer…')
   try {
-    await execFileAsync(java.path, ['-jar', jar, '--installClient', metaDir()], { timeout: 8 * 60 * 1000 })
+    await execFileAsync(java.path, ['-jar', jar, '--installClient', metaDir()], {
+      cwd: metaDir(),
+      timeout: 8 * 60 * 1000,
+    })
   } catch (err: any) {
     const output = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`.trim()
     if (!fs.existsSync(path.join(versionsDir(), expectedId, `${expectedId}.json`))) {
@@ -145,6 +221,27 @@ async function runInstaller(
   return expectedId
 }
 
+/**
+ * Forge builds before 1.10 put the Minecraft version at the end of the Maven
+ * artifact name too (1.7.10-10.13.4.1614-1.7.10). Look the exact artifact up
+ * instead of always assuming `${mcVersion}-${build}`.
+ */
+async function forgeArtifactVersion(mcVersion: string, loaderVersion: string): Promise<string> {
+  const plain = `${mcVersion}-${loaderVersion}`
+  try {
+    const all = (await fetchJson('https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json')) as Record<string, string[]>
+    const list = all[mcVersion] ?? []
+    const match =
+      list.find((v) => v === plain) ??
+      list.find((v) => v === `${plain}-${mcVersion}`) ??
+      list.find((v) => v.startsWith(`${plain}-`))
+    if (match) return match
+  } catch {
+    /* The plain name works for current Forge builds. */
+  }
+  return plain
+}
+
 export async function installLoader(
   loader: string,
   mcVersion: string,
@@ -158,13 +255,17 @@ export async function installLoader(
   }
   if (loader === 'forge') {
     const id = `${mcVersion}-forge-${loaderVersion}`
-    const url = `https://maven.minecraftforge.net/net/minecraftforge/forge/${mcVersion}-${loaderVersion}/forge-${mcVersion}-${loaderVersion}-installer.jar`
-    return runInstaller(url, `forge-${mcVersion}-${loaderVersion}-installer.jar`, id, mcVersion, onDetail)
+    const artifact = await forgeArtifactVersion(mcVersion, loaderVersion)
+    const url = `https://maven.minecraftforge.net/net/minecraftforge/forge/${artifact}/forge-${artifact}-installer.jar`
+    return runInstaller(url, `forge-${artifact}-installer.jar`, id, mcVersion, onDetail)
   }
   if (loader === 'neoforge') {
     const id = `neoforge-${loaderVersion}`
-    const url = `https://maven.neoforged.net/releases/net/neoforged/neoforge/${loaderVersion}/neoforge-${loaderVersion}-installer.jar`
-    return runInstaller(url, `neoforge-${loaderVersion}-installer.jar`, id, mcVersion, onDetail)
+    const legacy = mcVersion === '1.20.1'
+    const artifact = legacy ? `${mcVersion}-${loaderVersion}` : loaderVersion
+    const group = legacy ? 'forge' : 'neoforge'
+    const url = `https://maven.neoforged.net/releases/net/neoforged/${group}/${artifact}/${group}-${artifact}-installer.jar`
+    return runInstaller(url, `${group}-${artifact}-installer.jar`, id, mcVersion, onDetail)
   }
   throw new Error(`Unsupported loader: ${loader}`)
 }

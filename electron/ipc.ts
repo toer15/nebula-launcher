@@ -23,7 +23,7 @@ import {
   upsertOffline,
 } from './lib/accounts'
 import { getManifest } from './lib/mojang'
-import { installVersion, clientJarPath } from './lib/install'
+import { installVersion, clientJarPath, isVersionComplete } from './lib/install'
 import { uninstallVersion } from './lib/uninstall'
 import { defaultLoaderVersion, ensureModLoader, installLoader, listLoaderVersions } from './lib/loaders'
 import { launch } from './lib/launch'
@@ -254,6 +254,38 @@ export function registerIpc() {
     const settings = getSettings()
     const startedAt = Date.now()
     const auth = await activeAuthProfile()
+
+    // An instance can be marked installed while a library, native or the
+    // legacy asset tree is missing (for example after an older launcher build
+    // failed silently). Repair it once before spawning Java so Play never
+    // opens a version that would immediately crash.
+    const launchVersionId = instance.versionId ?? instance.mcVersion
+    if (!(await isVersionComplete(launchVersionId))) {
+      const download = startDownload({
+        kind: 'install',
+        title: `Repairing ${instance.name}`,
+        detail: `${instance.mcVersion}${instance.loader !== 'vanilla' ? ` · ${instance.loader}` : ''}`,
+        instanceId,
+        imageUrl: instance.iconUrl,
+      })
+      const send = (progress: Progress) => {
+        event.sender.send('install:progress', { instanceId, ...progress, at: Date.now() })
+        progressToDownload(download.id, progress)
+      }
+      try {
+        await installVersion(launchVersionId, {
+          onProgress: send,
+          concurrency: settings.downloadConcurrency,
+          clientJarSource: instance.loader !== 'vanilla' ? clientJarPath(instance.mcVersion) : undefined,
+        })
+        send({ stage: 'Done', detail: 'Ready to play', current: 1, total: 1 })
+        finishDownload(download.id, 'done')
+      } catch (err: any) {
+        send({ stage: 'Error', detail: err?.message ?? 'Repair failed', current: 0, total: 1 })
+        finishDownload(download.id, 'failed', err?.message ?? 'Repair failed')
+        throw new Error(`This version is missing files and could not be repaired: ${err?.message ?? 'download failed'}`)
+      }
+    }
 
     const child = await launch(
       instance,

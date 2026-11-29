@@ -7,6 +7,7 @@ import { nativeClassifier, osName, resolveVersion, rulesAllow, type Library, typ
 import { assetsDir, librariesDir, versionsDir } from './paths'
 
 const ASSET_BASE = 'https://resources.download.minecraft.net'
+const LIBRARY_BASE = 'https://libraries.minecraft.net/'
 
 export type InstallOptions = {
   concurrency?: number
@@ -35,15 +36,28 @@ export function nativesDir(versionId: string) {
   return path.join(versionsDir(), versionId, 'natives')
 }
 
+/** Old asset indexes are served from a virtual folder instead of objects/. */
+export function legacyAssetsId(version: VersionJson): string | null {
+  const id = version.assetIndex?.id ?? version.assets
+  return id === 'legacy' || id === 'pre-1.6' ? id : null
+}
+
+export function virtualAssetsDir(id: string) {
+  return path.join(assetsDir(), 'virtual', id)
+}
+
 function mavenUrl(lib: Library): string | null {
   if (lib.downloads?.artifact?.url) return lib.downloads.artifact.url
-  if (lib.url && lib.name) {
-    const [group, artifact, version, classifier] = lib.name.split(':')
-    const base = lib.url.endsWith('/') ? lib.url : `${lib.url}/`
-    const rel = `${group.replace(/\./g, '/')}/${artifact}/${version}/${artifact}-${version}${classifier ? `-${classifier}` : ''}.jar`
-    return base + rel
-  }
-  return null
+  if (!lib.name) return null
+  const [group, artifact, version, classifier] = lib.name.split(':')
+  if (!group || !artifact || !version) return null
+  // Old Forge profiles list Mojang libraries without an explicit repository;
+  // those live on libraries.minecraft.net. Native-only entries have no main
+  // artifact and must not be requested from that repository.
+  if (!lib.url && lib.natives && !lib.downloads?.artifact) return null
+  const base = lib.url ? (lib.url.endsWith('/') ? lib.url : `${lib.url}/`) : LIBRARY_BASE
+  const rel = `${group.replace(/\./g, '/')}/${artifact}/${version}/${artifact}-${version}${classifier ? `-${classifier}` : ''}.jar`
+  return base + rel
 }
 
 async function extractNatives(jarPath: string, target: string) {
@@ -103,9 +117,11 @@ export async function installVersion(versionId: string, options: InstallOptions 
           await downloadFile(native.url, nativeDest, { signal })
           await extractNatives(nativeDest, natives)
         }
-      } catch (err) {
-        // A single optional library should not fail the whole install.
-        if (process.env.NEBULA_DEBUG) console.error('[library]', lib.name, err)
+      } catch (err: any) {
+        // A missing required library is exactly what makes an installed
+        // version crash on launch, so surface it instead of marking the
+        // version ready while it is incomplete.
+        throw new Error(`Could not install library ${lib.name}: ${err?.message ?? 'download failed'}`)
       }
       libDone++
       onProgress({ stage: 'Downloading libraries', detail: `${libDone}/${libs.length}`, current: libDone, total: libs.length })
@@ -141,6 +157,33 @@ export async function installVersion(versionId: string, options: InstallOptions 
       },
       Math.max(concurrency, 16),
     )
+
+    // Minecraft 1.6 and older read assets from a plain folder tree rather than
+    // the hashed objects store. Build that virtual tree so old versions get
+    // their sounds, languages and textures.
+    const legacyId = legacyAssetsId(version)
+    if (legacyId) {
+      onProgress({ stage: 'Preparing legacy assets', detail: legacyId, current: 0, total: 1 })
+      const virtual = virtualAssetsDir(legacyId)
+      for (const [name, obj] of Object.entries(index.objects ?? {})) {
+        const source = path.join(assetsDir(), 'objects', obj.hash.slice(0, 2), obj.hash)
+        const target = path.join(virtual, name)
+        const relative = path.relative(virtual, target)
+        if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) continue
+        if (fs.existsSync(target)) continue
+        try {
+          fs.mkdirSync(path.dirname(target), { recursive: true })
+          try {
+            fs.linkSync(source, target)
+          } catch {
+            fs.copyFileSync(source, target)
+          }
+        } catch {
+          // A missing sound or language file must not fail the install.
+        }
+      }
+      onProgress({ stage: 'Preparing legacy assets', detail: `${entries.length} files`, current: 1, total: 1 })
+    }
   }
 
   // 4. Logging config
@@ -190,11 +233,11 @@ export async function isVersionComplete(versionId: string): Promise<boolean> {
       continue
     }
 
-    // Only require libraries the installer can actually fetch (mavenUrl uses
-    // the artifact URL or the repository URL), otherwise an entry with just a
-    // path would force a reinstall every time and never succeed.
-    const hasSource = Boolean(lib.downloads?.artifact?.url || lib.url)
-    if (!hasSource) continue
+    // Only require libraries the installer can actually fetch (an artifact
+    // URL, a repository URL, or the default Mojang library repository),
+    // otherwise an entry with just a path would force a reinstall every time
+    // and never succeed.
+    if (!mavenUrl(lib)) continue
     const target = libraryPath(lib)
     if (target && !fs.existsSync(target)) return false
   }
@@ -202,6 +245,12 @@ export async function isVersionComplete(versionId: string): Promise<boolean> {
   if (needsNatives) {
     const extracted = nativesDir(versionId)
     if (!fs.existsSync(extracted) || fs.readdirSync(extracted).length === 0) return false
+  }
+
+  const legacy = legacyAssetsId(version)
+  if (legacy) {
+    const virtual = virtualAssetsDir(legacy)
+    if (!fs.existsSync(virtual) || fs.readdirSync(virtual).length === 0) return false
   }
 
   return true

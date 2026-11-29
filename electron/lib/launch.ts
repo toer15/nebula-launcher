@@ -3,10 +3,10 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Instance, Settings } from '../../shared/types'
-import { resolveJava } from './java'
+import { javaMajorFor, resolveJava } from './java'
 import { flattenArguments, resolveVersion, rulesAllow, type VersionJson } from './mojang'
 import { assetsDir, gameDir, librariesDir } from './paths'
-import { clientJarPath, libraryPath, nativesDir } from './install'
+import { clientJarPath, legacyAssetsId, libraryPath, nativesDir, virtualAssetsDir } from './install'
 
 export type AuthProfile = {
   username: string
@@ -35,13 +35,22 @@ export function buildClasspath(version: VersionJson, versionId: string): string 
   const parts: string[] = []
   const jar = clientJarPath(versionId)
   if (fs.existsSync(jar)) parts.push(jar)
+  else if (version.inheritsFrom) {
+    // Loader versions normally get their own copy of the client jar, but fall
+    // back to the parent jar if an older install never made one.
+    const inherited = clientJarPath(version.inheritsFrom)
+    if (fs.existsSync(inherited)) parts.push(inherited)
+  }
   for (const lib of version.libraries ?? []) {
     if (!rulesAllow(lib.rules)) continue
-    if (lib.natives) continue
+    // Libraries with a `natives` block still have a normal artifact holding
+    // their classes (LWJGL, jinput, ...). Only the classifier jars are native
+    // files and those are extracted separately; the main jar must stay on the
+    // classpath or versions up to 1.18 crash before the main menu.
     const p = libraryPath(lib)
     if (p && fs.existsSync(p)) parts.push(p)
   }
-  return parts.join(path.delimiter)
+  return [...new Set(parts)].join(path.delimiter)
 }
 
 export function buildArguments(
@@ -55,17 +64,19 @@ export function buildArguments(
   const classpath = buildClasspath(version, versionId)
   const game = gameDir(instance.id)
   const assets = assetsDir()
+  const legacyAssets = legacyAssetsId(version)
 
   const placeholders: Record<string, string> = {
     auth_player_name: auth.username,
     version_name: versionId,
     game_directory: game,
     assets_root: assets,
-    game_assets: path.join(assets, 'virtual', 'legacy'),
+    game_assets: legacyAssets ? virtualAssetsDir(legacyAssets) : path.join(assets, 'virtual', 'legacy'),
     assets_index_name: version.assetIndex?.id ?? version.assets ?? 'legacy',
     auth_uuid: auth.uuid,
     auth_access_token: auth.accessToken,
-    auth_session: auth.accessToken,
+    // Minecraft 1.6 expects the old `token:<accessToken>:<uuid>` form.
+    auth_session: `token:${auth.accessToken}:${auth.uuid}`,
     clientid: '',
     auth_xuid: '',
     user_type: auth.userType,
@@ -86,19 +97,21 @@ export function buildArguments(
     value.replace(/\$\{([^}]+)\}/g, (_, key: string) => placeholders[key] ?? '')
 
   const jvmArgs: string[] = []
-  if (version.arguments?.jvm) {
+  if (version.arguments?.jvm?.length) {
     jvmArgs.push(...flattenArguments(version.arguments.jvm).map(substitute))
   } else {
     jvmArgs.push(`-Djava.library.path=${natives}`, '-cp', classpath)
   }
 
-  const memory = Math.max(1024, settings.memoryMb || 4096)
-  const extra = settings.jvmArgs
-    ? settings.jvmArgs.split(/\s+/).filter(Boolean)
-    : []
+  // Per-version memory and JVM flags are set on the instance; the settings
+  // values are defaults for new versions and extra flags for every launch.
+  const memory = Math.max(1024, instance.memoryMb || settings.memoryMb || 4096)
+  const extra = [settings.jvmArgs, instance.jvmArgs]
+    .filter(Boolean)
+    .flatMap((value) => value!.split(/\s+/).filter(Boolean))
 
   const gameArgs: string[] = []
-  if (version.arguments?.game) {
+  if (version.arguments?.game?.length) {
     gameArgs.push(...flattenArguments(version.arguments.game).map(substitute))
   } else if (version.minecraftArguments) {
     gameArgs.push(...version.minecraftArguments.split(/\s+/).map(substitute))
@@ -126,7 +139,10 @@ export function buildArguments(
 export async function launch(instance: Instance, settings: Settings, auth: AuthProfile, onLog: (line: string) => void, onExit: (code: number | null) => void): Promise<ChildProcess> {
   const versionId = instance.versionId ?? instance.mcVersion
   const version = await resolveVersion(versionId)
-  const java = await resolveJava(version.javaVersion?.majorVersion ?? 21, instance.javaPath || settings.javaPath)
+  const java = await resolveJava(
+    javaMajorFor(instance.mcVersion, version.javaVersion?.majorVersion),
+    instance.javaPath || settings.javaPath,
+  )
   const args = buildArguments(version, versionId, instance, settings, auth)
 
   const cwd = gameDir(instance.id)

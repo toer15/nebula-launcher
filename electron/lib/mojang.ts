@@ -125,7 +125,15 @@ function mergeLibraries(parent: Library[], child: Library[]): Library[] {
   return [...map.values()]
 }
 
+function splitLegacyArguments(value?: string): string[] {
+  return value ? value.split(/\s+/).filter(Boolean) : []
+}
+
 export function mergeVersion(parent: VersionJson, child: VersionJson): VersionJson {
+  const inheritedGame = parent.arguments?.game ?? splitLegacyArguments(parent.minecraftArguments)
+  const inheritedJvm = parent.arguments?.jvm ?? []
+  const ownGame = child.arguments?.game ?? splitLegacyArguments(child.minecraftArguments)
+  const ownJvm = child.arguments?.jvm ?? []
   const merged: VersionJson = {
     ...parent,
     ...child,
@@ -136,17 +144,25 @@ export function mergeVersion(parent: VersionJson, child: VersionJson): VersionJs
     assets: child.assets ?? parent.assets,
     downloads: { ...(parent.downloads ?? {}), ...(child.downloads ?? {}) },
     javaVersion: child.javaVersion ?? parent.javaVersion,
-    arguments: {
-      game: [...(parent.arguments?.game ?? []), ...(child.arguments?.game ?? [])],
-      jvm: [...(parent.arguments?.jvm ?? []), ...(child.arguments?.jvm ?? [])],
-    },
     logging: child.logging ?? parent.logging,
     releaseTime: child.releaseTime ?? parent.releaseTime,
     time: child.time ?? parent.time,
   }
-  if (!child.arguments && !parent.arguments) {
+
+  if (parent.arguments || child.arguments) {
+    // A loader may add argument groups (Fabric, Forge 1.13+) while the parent
+    // still uses the old space-separated `minecraftArguments` string, or the
+    // other way around (Forge 1.12.2 and older). Keep both forms instead of
+    // dropping one and launching with no classpath or player arguments.
+    merged.arguments = {
+      game: [...inheritedGame, ...ownGame],
+      jvm: [...inheritedJvm, ...ownJvm],
+    }
+    delete merged.minecraftArguments
+  } else {
     merged.minecraftArguments = child.minecraftArguments ?? parent.minecraftArguments
   }
+
   return merged
 }
 

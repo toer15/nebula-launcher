@@ -149,6 +149,26 @@ function findJavaIn(root: string, depth = 4): string | null {
   return null
 }
 
+/**
+ * Java major a Minecraft version needs. Very old version JSONs (for example
+ * 1.6.4) do not include `javaVersion`, and launching them on Java 21 fails.
+ */
+export function javaMajorFor(mcVersion: string, requested?: number): number {
+  if (requested) return requested
+  const match = /^1\.(\d+)(?:\.(\d+))?/.exec(mcVersion)
+  if (!match) {
+    // Old alpha/beta ids (a1.2.6, b1.7.3, rd-...) predate Java metadata and
+    // need Java 8. Weekly snapshots are modern unless the JSON says otherwise.
+    return /^\d{2}w\d{2}/.test(mcVersion) ? 21 : 8
+  }
+  const minor = Number(match[1])
+  const patch = Number(match[2] ?? 0)
+  if (minor > 20 || (minor === 20 && patch >= 5)) return 21
+  if (minor >= 18) return 17
+  if (minor === 17) return 16
+  return 8
+}
+
 export async function resolveJava(major: number, customPath?: string): Promise<JavaRuntime> {
   const runtimes = await listJava(customPath)
   const exact = runtimes.find((r) => r.major === major)
