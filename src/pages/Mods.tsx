@@ -28,6 +28,7 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
   const [updates, setUpdates] = useState<Record<string, { latest: string; current: string }>>({})
 
   const loadSeq = useRef(0)
+  const enrichTimer = useRef<number | null>(null)
   const load = useCallback(async () => {
     const seq = ++loadSeq.current
     setLoading(true)
@@ -47,7 +48,9 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
       // stay visible while that runs, so slow networks never block the page.
       // Deferring it keeps the initial render and first click responsive.
       const instances = ctx.instances
-      window.setTimeout(async () => {
+      if (enrichTimer.current != null) window.clearTimeout(enrichTimer.current)
+      enrichTimer.current = window.setTimeout(async () => {
+        enrichTimer.current = null
         const enriched = await Promise.all(
           instances.map((instance) =>
             window.nebula.content.enrich(instance.id).catch(() => null as InstalledContent[] | null),
@@ -79,6 +82,12 @@ export default function Mods({ ctx, instanceId }: { ctx: AppContext; instanceId?
 
   useEffect(() => {
     load()
+    return () => {
+      if (enrichTimer.current != null) {
+        window.clearTimeout(enrichTimer.current)
+        enrichTimer.current = null
+      }
+    }
   }, [load])
 
   const visible = useMemo(() => {

@@ -164,6 +164,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
   const [runtimes, setRuntimes] = useState<JavaRuntime[]>([])
   const [packOrder, setPackOrder] = useState<string[]>([])
   const enrichSeq = useRef(0)
+  const enrichTimer = useRef<number | null>(null)
 
   const [selectedConfig, setSelectedConfig] = useState<ConfigSummary | null>(null)
   const [configText, setConfigText] = useState('')
@@ -191,7 +192,9 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
       setContent(list)
       // Existing installs may predate stored compatibility metadata. Fill it
       // in after the page has painted and the click has been handled.
-      window.setTimeout(async () => {
+      if (enrichTimer.current != null) window.clearTimeout(enrichTimer.current)
+      enrichTimer.current = window.setTimeout(async () => {
+        enrichTimer.current = null
         if (seq !== enrichSeq.current) return
         const enriched = await window.nebula.content.enrich(id).catch(() => null)
         if (enriched && seq === enrichSeq.current) setContent(enriched)
@@ -267,7 +270,14 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
     // Let the page paint before kicking off the disk-size walk. Worlds are
     // loaded by the tab that shows them, not during instance navigation.
     const statsTimer = window.setTimeout(() => void loadStats(), 80)
-    return () => window.clearTimeout(statsTimer)
+    return () => {
+      window.clearTimeout(statsTimer)
+      enrichSeq.current += 1
+      if (enrichTimer.current != null) {
+        window.clearTimeout(enrichTimer.current)
+        enrichTimer.current = null
+      }
+    }
   }, [id, instance?.installed])
 
   // A Java runtime installed from the global banner must unlock Play here too.
