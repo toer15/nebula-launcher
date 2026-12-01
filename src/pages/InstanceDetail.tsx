@@ -783,7 +783,7 @@ export default function InstanceDetail({ ctx, id }: { ctx: AppContext; id: strin
               {percent}%
             </span>
           </div>
-          <div className={`progress${percent < 100 ? ' indeterminate' : ''}`}>
+          <div className={`progress${progress.current === 0 ? ' indeterminate' : ''}`}>
             <i style={{ width: `${percent}%` }} />
           </div>
         </div>

@@ -66,6 +66,7 @@ export default function CreateInstanceModal({
   const [error, setError] = useState<string | null>(null)
   const [copyFrom, setCopyFrom] = useState('')
   const [createdId, setCreatedId] = useState<string | null>(null)
+  const [failedId, setFailedId] = useState<string | null>(null)
   const canceledRef = useRef(false)
 
   const copySources = ctx.instances.filter((entry) => entry.installed)
@@ -148,6 +149,47 @@ export default function CreateInstanceModal({
     onClose()
   }
 
+  const complete = async (instanceId: string) => {
+    if (copyFrom) {
+      try {
+        const count = await window.nebula.instances.copyContent(copyFrom, instanceId)
+        ctx.notify(
+          count > 0
+            ? `Added ${count} item${count === 1 ? '' : 's'} from ${copySources.find((entry) => entry.id === copyFrom)?.name ?? 'that version'}`
+            : 'That version had nothing to copy',
+          count > 0 ? 'success' : 'info',
+        )
+      } catch (err: any) {
+        // The version itself installed; copied content is a convenience and
+        // must not make the successful install look like it failed.
+        ctx.notify(err?.message ?? 'Could not copy content from that version', 'error')
+      }
+    }
+    onClose()
+    ctx.navigate({ name: 'instance', id: instanceId })
+  }
+
+  const retry = async () => {
+    if (!failedId) return
+    setBusy(true)
+    setError(null)
+    canceledRef.current = false
+    try {
+      const result = await ctx.install(failedId)
+      if (canceledRef.current) return
+      if (result.ok) {
+        setFailedId(null)
+        await complete(failedId)
+      } else {
+        setError(result.error ?? 'The download did not finish. Check your connection and try again.')
+      }
+    } catch (err: any) {
+      setError(err?.message ?? 'The install did not finish. Try again.')
+    } finally {
+      if (!canceledRef.current) setBusy(false)
+    }
+  }
+
   const submit = async () => {
     if (!mcVersion) return
     if (!loaderReady) {
@@ -161,6 +203,7 @@ export default function CreateInstanceModal({
     setBusy(true)
     setError(null)
     setCreatedId(null)
+    setFailedId(null)
     canceledRef.current = false
     try {
       const result = await ctx.createInstance(
@@ -176,19 +219,18 @@ export default function CreateInstanceModal({
       // Cancel closes the dialog and leaves the unfinished version in the
       // library, where its Install button can resume the download.
       if (canceledRef.current) return
-      if (result) {
-        if (copyFrom && result.installed) {
-          const count = await window.nebula.instances.copyContent(copyFrom, result.instance.id)
-          ctx.notify(
-            count > 0
-              ? `Added ${count} item${count === 1 ? '' : 's'} from ${copySources.find((entry) => entry.id === copyFrom)?.name ?? 'that version'}`
-              : 'That version had nothing to copy',
-            count > 0 ? 'success' : 'info',
-          )
-        }
-        onClose()
-        ctx.navigate({ name: 'instance', id: result.instance.id })
+      if (!result) {
+        setError('Could not create this version. Please try again.')
+        return
       }
+      if (!result.installed) {
+        // Keep the chooser open so the failure is visible and the same
+        // instance can be retried without creating a duplicate.
+        setFailedId(result.instance.id)
+        setError(result.error ?? 'The download did not finish. Check your connection and try again.')
+        return
+      }
+      await complete(result.instance.id)
     } catch (err: any) {
       setError(err?.message ?? 'Could not install this version')
     } finally {
@@ -215,10 +257,17 @@ export default function CreateInstanceModal({
           <button className="btn ghost" onClick={busy ? cancelInstall : onClose} disabled={busy && !activeInstall}>
             {busy ? 'Cancel install' : 'Cancel'}
           </button>
-          <button className="btn primary" onClick={submit} disabled={busy || !mcVersion || !loaderReady}>
-            {busy ? <Loader2 size={14} className="spin" /> : null}
-            {busy ? 'Installing…' : 'Create & install'}
-          </button>
+          {failedId ? (
+            <button className="btn primary" onClick={retry} disabled={busy}>
+              {busy ? <Loader2 size={14} className="spin" /> : null}
+              {busy ? 'Retrying…' : 'Retry install'}
+            </button>
+          ) : (
+            <button className="btn primary" onClick={submit} disabled={busy || !mcVersion || !loaderReady}>
+              {busy ? <Loader2 size={14} className="spin" /> : null}
+              {busy ? 'Installing…' : 'Create & install'}
+            </button>
+          )}
         </>
       }
     >
@@ -232,17 +281,12 @@ export default function CreateInstanceModal({
         <div className="install-panel" aria-live="polite" style={{ position: 'sticky', top: 0, zIndex: 2 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
             <strong>{activeInstall.stage}</strong>
-            <span>{installPercent}%</span>
+            <span>{activeInstall.current > 0 ? `${installPercent}%` : ''}</span>
           </div>
-          <div className={`progress${installPercent < 100 ? ' indeterminate' : ''}`}>
+          <div className={`progress${activeInstall.current === 0 ? ' indeterminate' : ''}`}>
             <i style={{ width: `${installPercent}%` }} />
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-            <span>{activeInstall.detail}</span>
-            <button className="btn ghost sm" onClick={cancelInstall}>
-              Cancel install
-            </button>
-          </div>
+          <span>{activeInstall.detail}</span>
         </div>
       )}
 

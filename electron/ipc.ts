@@ -70,7 +70,7 @@ import {
   updateDownload,
 } from './lib/downloads'
 import { getVersionDetails } from './lib/versionmeta'
-import { downloadFile, formatBytes } from './lib/http'
+import { downloadFile, formatBytes, USER_AGENT } from './lib/http'
 import { backupsDir, createBackup, deleteBackup, listBackups, restoreBackup, type CreateBackupOptions } from './lib/backups'
 import { deleteWorld, exportWorld, importWorld, listWorlds, savesDir } from './lib/worlds'
 import { deleteScreenshot, listScreenshots } from './lib/screenshots'
@@ -80,9 +80,11 @@ import { addResourcePack, resourcePackList, setResourcePackOrder } from './lib/o
 import { getInstanceStats } from './lib/stats'
 import { checkForUpdates, downloadUpdate, getUpdateState, installUpdate } from './lib/updates'
 
-const installs = new Map<string, AbortController>()
+type ActiveInstall = { controller: AbortController; versionKey: string }
+
+const installs = new Map<string, ActiveInstall>()
 const processes = new Map<string, { child: ChildProcess; startedAt: number }>()
-const UA = 'NebulaLauncher/1.4.0'
+const UA = USER_AGENT
 
 function progressToDownload(id: string, progress: Progress) {
   updateDownload(id, {
@@ -172,7 +174,11 @@ export function registerIpc() {
   ipcMain.handle('instances:get', (_e, id: string) => getInstance(id))
   ipcMain.handle('instances:create', (_e, input: any) => createInstance(input))
   ipcMain.handle('instances:update', (_e, id: string, patch: any) => updateInstance(id, patch))
-  ipcMain.handle('instances:remove', (_e, id: string) => deleteInstance(id))
+  ipcMain.handle('instances:remove', (_e, id: string) => {
+    if (processes.has(id)) throw new Error('Close Minecraft before deleting this version.')
+    if (installs.has(id)) throw new Error('Wait for the current install to finish before deleting this version.')
+    return deleteInstance(id)
+  })
   ipcMain.handle('instances:copyContent', (_e, fromId: string, toId: string) => copyContent(fromId, toId))
   ipcMain.handle('instances:openFolder', async (_e, id: string) => {
     const dir = gameDir(id)
@@ -186,8 +192,22 @@ export function registerIpc() {
     if (!instance) throw new Error('Instance not found.')
     if (installs.has(instanceId)) throw new Error('This version is already being installed.')
 
+    // All loaders for a Minecraft version share its libraries and assets.
+    // Serialize installs per Minecraft version so two of them cannot race on
+    // the same files (downloads also use unique .part names).
+    const versionKey = instance.mcVersion
+    if ([...installs.values()].some((entry) => entry.versionKey === versionKey)) {
+      throw new Error('This Minecraft version is already being installed.')
+    }
+    // Installing shared libraries while a game for this version is running
+    // can replace files the JVM is using.
+    if (listInstances().some((entry) => entry.mcVersion === versionKey && processes.has(entry.id))) {
+      throw new Error('Close Minecraft before installing this version.')
+    }
+
     const controller = new AbortController()
-    installs.set(instanceId, controller)
+    const active: ActiveInstall = { controller, versionKey }
+    installs.set(instanceId, active)
     const settings = getSettings()
     const download = startDownload({
       kind: 'install',
@@ -243,13 +263,14 @@ export function registerIpc() {
       finishDownload(download.id, controller.signal.aborted ? 'cancelled' : 'failed', message)
       throw err
     } finally {
-      installs.delete(instanceId)
+      // Cancel keeps the entry until the aborted handler has actually unwound,
+      // so a replacement install cannot share its .part files or controller.
+      if (installs.get(instanceId) === active) installs.delete(instanceId)
     }
   })
 
   ipcMain.handle('install:cancel', (_e, instanceId: string) => {
-    installs.get(instanceId)?.abort()
-    installs.delete(instanceId)
+    installs.get(instanceId)?.controller.abort()
     return true
   })
 
@@ -258,65 +279,107 @@ export function registerIpc() {
     if (!instance) throw new Error('Instance not found.')
     if (!instance.installed) throw new Error('This instance is not installed yet.')
     if (processes.has(instanceId)) throw new Error('This instance is already running.')
+    if (installs.has(instanceId)) throw new Error('Wait for the current install to finish before playing.')
+
+    const versionKey = instance.mcVersion
+    const versionBusy = () => [...installs.values()].some((entry) => entry.versionKey === versionKey)
+    if (versionBusy()) throw new Error('Wait for the current install of this Minecraft version to finish before playing.')
 
     const settings = getSettings()
     const startedAt = Date.now()
     const auth = await activeAuthProfile()
 
-    // An instance can be marked installed while a library, native or the
-    // legacy asset tree is missing (for example after an older launcher build
-    // failed silently). Repair it once before spawning Java so Play never
-    // opens a version that would immediately crash.
-    const launchVersionId = instance.versionId ?? instance.mcVersion
-    if (!(await isVersionComplete(launchVersionId))) {
-      const download = startDownload({
-        kind: 'install',
-        title: `Repairing ${instance.name}`,
-        detail: `${instance.mcVersion}${instance.loader !== 'vanilla' ? ` · ${instance.loader}` : ''}`,
-        instanceId,
-        imageUrl: instance.iconUrl,
-      })
-      const send = (progress: Progress) => {
-        event.sender.send('install:progress', { instanceId, ...progress, at: Date.now() })
-        progressToDownload(download.id, progress)
-      }
-      try {
-        await installVersion(launchVersionId, {
-          onProgress: send,
-          concurrency: settings.downloadConcurrency,
-          clientJarSource: instance.loader !== 'vanilla' ? clientJarPath(instance.mcVersion) : undefined,
-        })
-        send({ stage: 'Done', detail: 'Ready to play', current: 1, total: 1 })
-        finishDownload(download.id, 'done')
-      } catch (err: any) {
-        send({ stage: 'Error', detail: err?.message ?? 'Repair failed', current: 0, total: 1 })
-        finishDownload(download.id, 'failed', err?.message ?? 'Repair failed')
-        throw new Error(`This version is missing files and could not be repaired: ${err?.message ?? 'download failed'}`)
-      }
+    // Hold the same per-version slot used by install:start while checking and
+    // repairing files and spawning Java. Launch repairs then show up to
+    // cancellation, uninstall and instance removal, and a concurrent install
+    // cannot replace shared libraries underneath a launch.
+    if (installs.has(instanceId) || versionBusy()) {
+      throw new Error('Wait for the current install of this Minecraft version to finish before playing.')
     }
+    const active: ActiveInstall = { controller: new AbortController(), versionKey }
+    installs.set(instanceId, active)
 
-    const child = await launch(
-      instance,
-      settings,
-      auth,
-      (line) => event.sender.send('launch:log', { instanceId, line, at: Date.now() }),
-      (code) => {
-        const session = Date.now() - startedAt
-        processes.delete(instanceId)
-        const current = getInstance(instanceId)
-        if (current) {
-          updateInstance(instanceId, {
-            lastPlayed: Date.now(),
-            playTimeMs: (current.playTimeMs ?? 0) + session,
-          })
+    try {
+      // An instance can be marked installed while a library, native or the
+      // legacy asset tree is missing (for example after an older launcher build
+      // failed silently). Repair it once before spawning Java so Play never
+      // opens a version that would immediately crash.
+      const launchVersionId = instance.versionId ?? instance.mcVersion
+      if (!(await isVersionComplete(launchVersionId))) {
+        const download = startDownload({
+          kind: 'install',
+          title: `Repairing ${instance.name}`,
+          detail: `${instance.mcVersion}${instance.loader !== 'vanilla' ? ` · ${instance.loader}` : ''}`,
+          instanceId,
+          imageUrl: instance.iconUrl,
+        })
+        const send = (progress: Progress) => {
+          event.sender.send('install:progress', { instanceId, ...progress, at: Date.now() })
+          progressToDownload(download.id, progress)
         }
-        event.sender.send('launch:exit', { instanceId, code, sessionMs: session })
-      },
-    )
+        try {
+          let repairedVersionId = launchVersionId
+          if (instance.loader !== 'vanilla' && instance.loaderVersion) {
+            send({ stage: 'Checking loader files', detail: `${instance.loader} ${instance.loaderVersion}`, current: 0, total: 1 })
+            // A cancelled Forge/NeoForge installer can corrupt the shared
+            // generated jars. Rerun the installer only when its output is not
+            // intact; installLoader skips an already-usable version.
+            repairedVersionId = await installLoader(
+              instance.loader,
+              instance.mcVersion,
+              instance.loaderVersion,
+              (detail) => send({ stage: 'Checking loader files', detail, current: 0, total: 1 }),
+              active.controller.signal,
+            )
+          }
+          await installVersion(repairedVersionId, {
+            onProgress: send,
+            signal: active.controller.signal,
+            concurrency: settings.downloadConcurrency,
+            clientJarSource: instance.loader !== 'vanilla' ? clientJarPath(instance.mcVersion) : undefined,
+          })
+          if (repairedVersionId !== instance.versionId) updateInstance(instanceId, { versionId: repairedVersionId })
+          send({ stage: 'Done', detail: 'Ready to play', current: 1, total: 1 })
+          finishDownload(download.id, 'done')
+        } catch (err: any) {
+          const message = err?.message ?? 'Repair failed'
+          send({ stage: 'Error', detail: message, current: 0, total: 1 })
+          finishDownload(download.id, active.controller.signal.aborted ? 'cancelled' : 'failed', message)
+          throw new Error(`This version is missing files and could not be repaired: ${message}`)
+        }
+      }
 
-    processes.set(instanceId, { child, startedAt })
-    updateInstance(instanceId, { lastPlayed: Date.now() })
-    return { ok: true }
+      // A loader repair can change the version id (for example the legacy
+      // NeoForge 1.20.1 id); launch the freshly updated record, not the stale
+      // object read before the repair.
+      const launchInstance = getInstance(instanceId) ?? instance
+      const child = await launch(
+        launchInstance,
+        settings,
+        auth,
+        (line) => event.sender.send('launch:log', { instanceId, line, at: Date.now() }),
+        (code) => {
+          const session = Date.now() - startedAt
+          processes.delete(instanceId)
+          const current = getInstance(instanceId)
+          if (current) {
+            updateInstance(instanceId, {
+              lastPlayed: Date.now(),
+              playTimeMs: (current.playTimeMs ?? 0) + session,
+            })
+          }
+          event.sender.send('launch:exit', { instanceId, code, sessionMs: session })
+        },
+      )
+
+      processes.set(instanceId, { child, startedAt })
+      updateInstance(instanceId, { lastPlayed: Date.now() })
+      return { ok: true }
+    } finally {
+      // Keep the slot until the process has spawned; install:start refuses to
+      // touch a version while its game is running.
+      if (installs.get(instanceId) === active) installs.delete(instanceId)
+    }
   })
 
   ipcMain.handle('launch:stop', (_e, instanceId: string) => {
@@ -915,8 +978,7 @@ export function registerIpc() {
   ipcMain.handle('downloads:cancel', (_e, id: string) => {
     const item: DownloadItem | undefined = listDownloads().find((d) => d.id === id)
     if (item?.instanceId) {
-      installs.get(item.instanceId)?.abort()
-      installs.delete(item.instanceId)
+      installs.get(item.instanceId)?.controller.abort()
     }
     return cancelDownload(id)
   })

@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { app } from 'electron'
 import type { Instance, Settings } from '../../shared/types'
 import { javaMajorFor, resolveJava } from './java'
 import { flattenArguments, resolveVersion, rulesAllow, type VersionJson } from './mojang'
@@ -93,7 +94,7 @@ export function buildArguments(
     resolution_height: String(settings.gameHeight),
     quickPlayPath: '',
     launcher_name: 'Nebula',
-    launcher_version: '1.4.0',
+    launcher_version: app.getVersion(),
     classpath,
     classpath_separator: path.delimiter,
     library_directory: librariesDir(),

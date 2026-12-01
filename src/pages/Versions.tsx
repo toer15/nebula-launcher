@@ -118,9 +118,6 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
     return set
   }, [ctx.instances, ctx.states])
 
-  const instanceFor = (version: string) =>
-    ctx.instances.find((entry) => entry.mcVersion === version && entry.installed)
-
   const filtered = useMemo(() => {
     const term = (search || query).trim().toLowerCase()
     const now = Date.now()

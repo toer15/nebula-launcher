@@ -1,8 +1,9 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import AdmZip from 'adm-zip'
 import type { Progress } from '../../shared/types'
-import { downloadFile, fetchJson, runPool } from './http'
+import { downloadFile, fetchJson, formatBytes, runPool } from './http'
 import { nativeClassifier, osName, resolveVersion, rulesAllow, type Library, type VersionJson } from './mojang'
 import { assetsDir, librariesDir, versionsDir } from './paths'
 
@@ -46,6 +47,157 @@ export function virtualAssetsDir(id: string) {
   return path.join(assetsDir(), 'virtual', id)
 }
 
+/**
+ * A jar that stops mid-write still exists and can even have a plausible size,
+ * but Java rejects it with "zip END header not found". Read the zip directory
+ * footer instead of trusting the file's presence.
+ */
+export function isValidJarFile(file: string): boolean {
+  let fd: number | null = null
+  try {
+    const stat = fs.statSync(file)
+    if (!stat.isFile() || stat.size < 22) return false
+    fd = fs.openSync(file, 'r')
+
+    const head = Buffer.alloc(4)
+    fs.readSync(fd, head, 0, 4, 0)
+    if (head.readUInt32LE(0) !== 0x04034b50) return false
+
+    const tailSize = Math.min(stat.size, 65557 + 22)
+    const tail = Buffer.alloc(tailSize)
+    fs.readSync(fd, tail, 0, tailSize, stat.size - tailSize)
+    for (let i = tail.length - 22; i >= 0; i--) {
+      if (tail.readUInt32LE(i) !== 0x06054b50) continue
+      const commentLength = tail.readUInt16LE(i + 20)
+      if (i + 22 + commentLength !== tail.length) continue
+      const centralSize = tail.readUInt32LE(i + 12)
+      const centralOffset = tail.readUInt32LE(i + 16)
+      return centralOffset + centralSize <= stat.size
+    }
+    return false
+  } catch {
+    return false
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd)
+      } catch {
+        /* already closed */
+      }
+    }
+  }
+}
+
+export function versionJarFiles(versionId: string): string[] {
+  try {
+    const dir = path.join(versionsDir(), versionId)
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.jar$/i.test(entry.name))
+      .map((entry) => path.join(dir, entry.name))
+  } catch {
+    return []
+  }
+}
+
+export function invalidVersionJars(versionId: string): string[] {
+  return versionJarFiles(versionId).filter((file) => !isValidJarFile(file))
+}
+
+export function versionJarsValid(versionId: string): boolean {
+  const files = versionJarFiles(versionId)
+  return files.length > 0 && files.every(isValidJarFile)
+}
+
+/** Forge 1.13+ and NeoForge split the client into generated slim/extra jars. */
+export function usesSplitClientJars(mcVersion: string): boolean {
+  const [major, minor] = mcVersion.split('.').map((part) => Number(part))
+  return major > 1 || (major === 1 && minor >= 13)
+}
+
+function splitClientJarFiles(mcVersion: string): string[] {
+  const base = path.join(librariesDir(), 'net', 'minecraft', 'client')
+  if (!fs.existsSync(base)) return []
+  const files: string[] = []
+  for (const entry of fs.readdirSync(base, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    if (entry.name !== mcVersion && !entry.name.startsWith(`${mcVersion}-`)) continue
+    const dir = path.join(base, entry.name)
+    for (const file of fs.readdirSync(dir)) {
+      if (/-(slim|extra|srg)\.jar$/i.test(file)) files.push(path.join(dir, file))
+    }
+  }
+  return files
+}
+
+export function invalidSplitClientJars(mcVersion: string): string[] {
+  return splitClientJarFiles(mcVersion).filter((file) => !isValidJarFile(file))
+}
+
+export function splitClientJarsValid(mcVersion: string): boolean {
+  if (!usesSplitClientJars(mcVersion)) return true
+  const files = splitClientJarFiles(mcVersion)
+  const hasSlim = files.some((file) => /-slim\.jar$/i.test(file))
+  const hasExtra = files.some((file) => /-extra\.jar$/i.test(file))
+  return hasSlim && hasExtra && files.every(isValidJarFile)
+}
+
+export function removeSplitClientJars(mcVersion: string) {
+  for (const file of splitClientJarFiles(mcVersion)) fs.rmSync(file, { force: true })
+}
+
+export type SplitJarBackup = { source: string; backup: string }
+
+/**
+ * Forge installers write the split client jars into shared libraries. Keep a
+ * copy of a working set so cancelling a new build cannot leave every Forge
+ * instance for this Minecraft version with truncated jars.
+ */
+export function backupSplitClientJars(mcVersion: string): SplitJarBackup[] {
+  restoreStaleSplitClientJarBackups(mcVersion)
+  const backups: SplitJarBackup[] = []
+  for (const file of splitClientJarFiles(mcVersion)) {
+    if (!isValidJarFile(file)) continue
+    const backup = `${file}.nebula-backup`
+    try {
+      fs.copyFileSync(file, backup)
+      backups.push({ source: file, backup })
+    } catch {
+      /* best effort: the install still validates before it is marked ready */
+    }
+  }
+  return backups
+}
+
+export function restoreStaleSplitClientJarBackups(mcVersion: string) {
+  for (const file of splitClientJarFiles(mcVersion)) {
+    const backup = `${file}.nebula-backup`
+    if (!fs.existsSync(backup)) continue
+    try {
+      fs.copyFileSync(backup, file)
+      fs.rmSync(backup, { force: true })
+    } catch {
+      /* leave it for the next attempt */
+    }
+  }
+}
+
+export function restoreSplitClientJars(backups: SplitJarBackup[]) {
+  for (const { source, backup } of backups) {
+    try {
+      if (!fs.existsSync(backup)) continue
+      fs.copyFileSync(backup, source)
+      fs.rmSync(backup, { force: true })
+    } catch {
+      /* leave it for the next attempt */
+    }
+  }
+}
+
+export function discardSplitClientJarBackups(backups: SplitJarBackup[]) {
+  for (const { backup } of backups) fs.rmSync(backup, { force: true })
+}
+
 function mavenUrl(lib: Library): string | null {
   if (lib.downloads?.artifact?.url) return lib.downloads.artifact.url
   if (!lib.name) return null
@@ -81,17 +233,54 @@ export async function installVersion(versionId: string, options: InstallOptions 
 
   const versionDir = path.join(versionsDir(), versionId)
   fs.mkdirSync(versionDir, { recursive: true })
+  // Never leave a completion marker behind while files are being replaced.
+  fs.rmSync(path.join(versionDir, '.nebula-complete'), { force: true })
 
   // 1. Client jar
   if (version.downloads?.client) {
     const target = clientJarPath(versionId)
+    if (fs.existsSync(target) && !isValidJarFile(target)) {
+      // A Forge/NeoForge version jar is produced by its installer, not by the
+      // vanilla client download. Only the installer may rebuild that one.
+      if (/forge/i.test(versionId)) {
+        throw new Error('The installed loader jar is corrupted. Reinstall the loader.')
+      }
+      fs.rmSync(target, { force: true })
+    }
     if (options.clientJarSource && fs.existsSync(options.clientJarSource) && !fs.existsSync(target)) {
       onProgress({ stage: 'Copying client', detail: versionId, current: 0, total: 1 })
       fs.mkdirSync(path.dirname(target), { recursive: true })
       fs.copyFileSync(options.clientJarSource, target)
+      onProgress({ stage: 'Copying client', detail: versionId, current: 1, total: 1 })
     } else {
-      onProgress({ stage: 'Downloading client', detail: `${versionId}.jar`, current: 0, total: 1 })
-      await downloadFile(version.downloads.client.url, target, { signal, sha1: version.downloads.client.sha1 })
+      const total = version.downloads.client.size ?? 0
+      let received = 0
+      let lastReport = 0
+      const report = (force = false) => {
+        const now = Date.now()
+        if (!force && now - lastReport < 150) return
+        lastReport = now
+        const current = total ? Math.min(received, total) : 0
+        onProgress({
+          stage: 'Downloading client',
+          detail: total ? `${formatBytes(current)} / ${formatBytes(total)}` : `${versionId}.jar`,
+          current,
+          total: total || 1,
+        })
+      }
+      onProgress({ stage: 'Downloading client', detail: `${versionId}.jar`, current: 0, total: total || 1 })
+      await downloadFile(version.downloads.client.url, target, {
+        signal,
+        sha1: version.downloads.client.sha1,
+        onBytes: (bytes) => {
+          received += bytes
+          report()
+        },
+      })
+      report(true)
+    }
+    if (!isValidJarFile(target)) {
+      throw new Error(`The client jar for ${versionId} is corrupted. Try installing again.`)
     }
   }
 
@@ -197,12 +386,16 @@ export async function installVersion(versionId: string, options: InstallOptions 
     }
   }
 
-  // Only written once every step above succeeded. Completeness checks use it
-  // to avoid re-walking thousands of asset objects on every page load, while
-  // an interrupted install never gets one and is therefore never called ready.
+  // Only written once every step above succeeded. The asset stamp catches
+  // objects deleted after this install without re-walking thousands of files
+  // on every page load.
   fs.writeFileSync(
     path.join(versionDir, '.nebula-complete'),
-    JSON.stringify({ versionId, completedAt: Date.now() }),
+    JSON.stringify({
+      versionId,
+      completedAt: Date.now(),
+      assetsStamp: version.assetIndex ? assetStoreStamp(version.assetIndex.id) : undefined,
+    }),
     'utf8',
   )
 
@@ -213,6 +406,70 @@ export async function isVersionInstalled(versionId: string): Promise<boolean> {
   const jar = clientJarPath(versionId)
   const json = path.join(versionsDir(), versionId, `${versionId}.json`)
   return fs.existsSync(jar) && fs.existsSync(json)
+}
+
+/**
+ * Cheap fingerprint of the shared asset store. Adding or removing an object
+ * changes its two-character folder's mtime, so the completion marker can
+ * detect a deleted asset without walking every hash on each page load. The
+ * selected index is hashed as well: deleting or corrupting
+ * assets/indexes/<id>.json must invalidate the version even when the object
+ * folders did not change.
+ */
+export function assetStoreStamp(assetIndexId?: string): string {
+  const objects = path.join(assetsDir(), 'objects')
+  const parts: string[] = []
+  try {
+    parts.push(`root:${fs.statSync(objects).mtimeMs}`)
+    const dirs = fs
+      .readdirSync(objects, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .sort((a, b) => a.name.localeCompare(b.name))
+    for (const dir of dirs) {
+      try {
+        parts.push(`${dir.name}:${fs.statSync(path.join(objects, dir.name)).mtimeMs}`)
+      } catch {
+        /* a prefix that vanished is itself a change */
+      }
+    }
+  } catch {
+    return 'missing'
+  }
+  if (assetIndexId) {
+    try {
+      const indexFile = path.join(assetsDir(), 'indexes', `${assetIndexId}.json`)
+      const content = fs.readFileSync(indexFile)
+      parts.push(`index:${assetIndexId}:${crypto.createHash('sha1').update(content).digest('hex')}`)
+    } catch {
+      parts.push(`index:${assetIndexId}:missing`)
+    }
+  }
+  return crypto.createHash('sha1').update(parts.join('|')).digest('hex')
+}
+
+function assetsOnDisk(version: VersionJson): boolean {
+  if (!version.assetIndex) return true
+  const indexFile = path.join(assetsDir(), 'indexes', `${version.assetIndex.id}.json`)
+  if (!fs.existsSync(indexFile)) return false
+  try {
+    const index = JSON.parse(fs.readFileSync(indexFile, 'utf8')) as {
+      objects?: Record<string, { hash: string; size?: number }>
+    }
+    for (const obj of Object.values(index.objects ?? {})) {
+      const objectFile = path.join(assetsDir(), 'objects', obj.hash.slice(0, 2), obj.hash)
+      try {
+        const stat = fs.statSync(objectFile)
+        // The index records each object's size, so a truncated asset is
+        // detectable without hashing every file in the store.
+        if (obj.size != null && stat.size !== obj.size) return false
+      } catch {
+        return false
+      }
+    }
+  } catch {
+    return false
+  }
+  return true
 }
 
 /**
@@ -229,6 +486,12 @@ export async function isVersionComplete(versionId: string): Promise<boolean> {
   } catch {
     return false
   }
+
+  // Presence alone is not proof: a loader installer that was cancelled or
+  // crashed can leave truncated jars behind. Validate the version jar and,
+  // for Forge/NeoForge, the generated slim/extra client jars Java needs.
+  if (!versionJarsValid(versionId)) return false
+  if (version.inheritsFrom && /forge/i.test(versionId) && !splitClientJarsValid(version.inheritsFrom)) return false
 
   let needsNatives = false
   for (const lib of version.libraries ?? []) {
@@ -256,23 +519,29 @@ export async function isVersionComplete(versionId: string): Promise<boolean> {
     if (!fs.existsSync(extracted) || fs.readdirSync(extracted).length === 0) return false
   }
 
-  // A completed install writes a marker after the asset phase. Without one
-  // (an older install or one cancelled during assets) verify every object the
-  // version references, since the client jar and libraries can be complete
-  // while the asset store is not.
+  // A completed install writes a marker after the asset phase. Compare its
+  // asset-store stamp first; only a changed store needs the expensive scan.
+  // A marker from an older build has no stamp and is verified once.
   const marker = path.join(versionsDir(), versionId, '.nebula-complete')
-  if (!fs.existsSync(marker) && version.assetIndex) {
-    const indexFile = path.join(assetsDir(), 'indexes', `${version.assetIndex.id}.json`)
-    if (!fs.existsSync(indexFile)) return false
-    try {
-      const index = JSON.parse(fs.readFileSync(indexFile, 'utf8')) as {
-        objects?: Record<string, { hash: string }>
+  let markerData: { assetsStamp?: string; [key: string]: unknown } | null = null
+  try {
+    markerData = JSON.parse(fs.readFileSync(marker, 'utf8'))
+  } catch {
+    markerData = null
+  }
+  if (version.assetIndex) {
+    const stamp = assetStoreStamp(version.assetIndex.id)
+    if (!markerData || markerData.assetsStamp !== stamp) {
+      if (!assetsOnDisk(version)) return false
+      if (markerData) {
+        // Another install may have added shared assets since this marker was
+        // written. Record the verified stamp instead of rescanning next time.
+        try {
+          fs.writeFileSync(marker, JSON.stringify({ ...markerData, assetsStamp: stamp }), 'utf8')
+        } catch {
+          /* the marker is an optimisation, not the install itself */
+        }
       }
-      for (const obj of Object.values(index.objects ?? {})) {
-        if (!fs.existsSync(path.join(assetsDir(), 'objects', obj.hash.slice(0, 2), obj.hash))) return false
-      }
-    } catch {
-      return false
     }
   }
 

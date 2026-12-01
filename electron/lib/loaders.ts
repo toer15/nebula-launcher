@@ -6,7 +6,20 @@ import AdmZip from 'adm-zip'
 import type { Instance, LoaderOption, Progress } from '../../shared/types'
 import { downloadFile, fetchJson, fetchText } from './http'
 import { getManifest } from './mojang'
-import { clientJarPath, installVersion, isVersionComplete } from './install'
+import {
+  backupSplitClientJars,
+  clientJarPath,
+  discardSplitClientJarBackups,
+  installVersion,
+  invalidSplitClientJars,
+  invalidVersionJars,
+  isVersionComplete,
+  removeSplitClientJars,
+  restoreSplitClientJars,
+  splitClientJarsValid,
+  usesSplitClientJars,
+  versionJarsValid,
+} from './install'
 import { updateInstance } from './instances'
 import { librariesDir, metaDir, versionsDir } from './paths'
 import { getSettings } from './store'
@@ -82,10 +95,33 @@ async function installProfile(loader: 'fabric' | 'quilt', mcVersion: string, loa
   const base = loader === 'fabric' ? FABRIC_META : QUILT_META
   const profile = (await fetchJson(`${base}/versions/loader/${mcVersion}/${loaderVersion}/profile/json`)) as any
   const id: string = profile.id
+  // Installing the same loader build again must not rewrite a working profile.
+  if (loaderVersionUsable(id, mcVersion)) return id
   const dir = path.join(versionsDir(), id)
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(profile, null, 2), 'utf8')
   return id
+}
+
+/** A completed loader install that still has intact, launchable jars. */
+function loaderVersionUsable(versionId: string, mcVersion: string): boolean {
+  const dir = path.join(versionsDir(), versionId)
+  if (!fs.existsSync(path.join(dir, `${versionId}.json`))) return false
+  if (!fs.existsSync(path.join(dir, '.nebula-complete'))) return false
+  if (!versionJarsValid(versionId)) return false
+  if (/forge/i.test(versionId) && usesSplitClientJars(mcVersion) && !splitClientJarsValid(mcVersion)) return false
+  return true
+}
+
+function validateGeneratedLoaderFiles(versionId: string, mcVersion: string) {
+  const invalid = [...invalidVersionJars(versionId), ...invalidSplitClientJars(mcVersion)]
+  if (invalid.length > 0) {
+    const names = invalid.slice(0, 3).map((file) => path.basename(file)).join(', ')
+    throw new Error(`Loader installer produced corrupted files (${names}). Try installing again.`)
+  }
+  if (usesSplitClientJars(mcVersion) && !splitClientJarsValid(mcVersion)) {
+    throw new Error('Loader installer did not create the Forge client jars. Try installing again.')
+  }
 }
 
 /**
@@ -198,32 +234,77 @@ async function runInstaller(
   }
 
   const expectedId = installerVersionId(jar, fallbackId)
+  if (loaderVersionUsable(expectedId, mcVersion)) {
+    onDetail?.('Using installed loader files…')
+    return expectedId
+  }
+
+  // Copy the working generated jars before touching them, so a cancel or
+  // failure can put the previous install back exactly as it was.
+  const splitBackups = usesSplitClientJars(mcVersion) ? backupSplitClientJars(mcVersion) : []
+
+  // This version has no usable install: make sure a half-written marker or
+  // generated jar can never keep it looking ready while the installer runs.
+  const versionDir = path.join(versionsDir(), expectedId)
+  fs.rmSync(path.join(versionDir, '.nebula-complete'), { force: true })
+  const repairs = [...invalidVersionJars(expectedId), ...invalidSplitClientJars(mcVersion)]
+  for (const file of repairs) fs.rmSync(file, { force: true })
+  // Rebuild both generated client jars if either one is missing or broken;
+  // the Forge installer recreates the pair together.
+  if (usesSplitClientJars(mcVersion) && !splitClientJarsValid(mcVersion)) removeSplitClientJars(mcVersion)
+  if (repairs.length > 0) onDetail?.('Repairing loader files…')
+
   ensureLauncherProfiles()
   const java = await resolveJava(javaMajorFor(mcVersion))
   onDetail?.('Running loader installer…')
+  let installerFailure = ''
   try {
     await execFileAsync(java.path, ['-jar', jar, '--installClient', metaDir()], {
       cwd: metaDir(),
       timeout: 8 * 60 * 1000,
+      // Forge logs every patched class. The default 1 MB exec buffer kills the
+      // installer mid-split and leaves truncated jars, so give it room.
+      maxBuffer: 32 * 1024 * 1024,
       // Cancelling the install must also terminate the Java installer, not
       // just stop waiting for it. execFile kills the child on abort.
       signal,
     })
   } catch (err: any) {
-    if (signal?.aborted) throw new Error('Installation cancelled')
+    if (signal?.aborted) {
+      restoreSplitClientJars(splitBackups)
+      throw new Error('Installation cancelled')
+    }
     const output = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`.trim()
+    installerFailure = `${err?.message ?? 'Loader installer failed.'}\n${output}`.trim()
     if (!fs.existsSync(path.join(versionsDir(), expectedId, `${expectedId}.json`))) {
+      restoreSplitClientJars(splitBackups)
       throw new Error(`Loader installer failed. ${output.slice(-800)}`)
     }
   }
 
-  if (!fs.existsSync(path.join(versionsDir(), expectedId, `${expectedId}.json`))) {
+  let versionId = expectedId
+  if (!fs.existsSync(path.join(versionsDir(), versionId, `${versionId}.json`))) {
     const dirs = fs.existsSync(versionsDir()) ? fs.readdirSync(versionsDir()) : []
     const match = dirs.find((d) => d.toLowerCase().includes(expectedId.toLowerCase()))
-    if (match) return match
-    throw new Error(`Loader installer finished but version "${expectedId}" was not created.`)
+    if (!match) {
+      restoreSplitClientJars(splitBackups)
+      throw new Error(`Loader installer finished but version "${expectedId}" was not created.`)
+    }
+    versionId = match
   }
-  return expectedId
+  try {
+    validateGeneratedLoaderFiles(versionId, mcVersion)
+  } catch (err: any) {
+    restoreSplitClientJars(splitBackups)
+    if (installerFailure) throw new Error(`Loader installer failed. ${installerFailure.slice(-800)}`)
+    throw err
+  }
+  if (installerFailure) {
+    restoreSplitClientJars(splitBackups)
+    throw new Error(`Loader installer failed. ${installerFailure.slice(-800)}`)
+  }
+  discardSplitClientJarBackups(splitBackups)
+  return versionId
 }
 
 /**
@@ -261,6 +342,7 @@ export async function installLoader(
   }
   if (loader === 'forge') {
     const id = `${mcVersion}-forge-${loaderVersion}`
+    if (loaderVersionUsable(id, mcVersion)) return id
     const artifact = await forgeArtifactVersion(mcVersion, loaderVersion)
     const url = `https://maven.minecraftforge.net/net/minecraftforge/forge/${artifact}/forge-${artifact}-installer.jar`
     return runInstaller(url, `forge-${artifact}-installer.jar`, id, mcVersion, onDetail, signal)
@@ -268,10 +350,15 @@ export async function installLoader(
   if (loader === 'neoforge') {
     const id = `neoforge-${loaderVersion}`
     const legacy = mcVersion === '1.20.1'
+    // The 1.20.1 NeoForge installer still writes a Forge-style version id.
+    const legacyId = `${mcVersion}-forge-${loaderVersion}`
+    if (loaderVersionUsable(id, mcVersion)) return id
+    if (legacy && loaderVersionUsable(legacyId, mcVersion)) return legacyId
     const artifact = legacy ? `${mcVersion}-${loaderVersion}` : loaderVersion
     const group = legacy ? 'forge' : 'neoforge'
+    const fallbackId = legacy ? legacyId : id
     const url = `https://maven.neoforged.net/releases/net/neoforged/${group}/${artifact}/${group}-${artifact}-installer.jar`
-    return runInstaller(url, `${group}-${artifact}-installer.jar`, id, mcVersion, onDetail, signal)
+    return runInstaller(url, `${group}-${artifact}-installer.jar`, fallbackId, mcVersion, onDetail, signal)
   }
   throw new Error(`Unsupported loader: ${loader}`)
 }

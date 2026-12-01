@@ -78,7 +78,7 @@ export type AppContext = {
   refreshDownloads: () => Promise<void>
   openAccountSetup: () => void
   notify: (message: string, kind?: 'info' | 'success' | 'error') => void
-  install: (instanceId: string) => Promise<boolean>
+  install: (instanceId: string) => Promise<{ ok: boolean; error?: string }>
   launch: (instanceId: string) => Promise<void>
   stop: (instanceId: string) => Promise<void>
   states: Record<string, LaunchState>
@@ -94,10 +94,24 @@ export type AppContext = {
       install: boolean
     },
     onCreated?: (instance: Instance) => void,
-  ) => Promise<{ instance: Instance; installed: boolean } | null>
+  ) => Promise<{ instance: Instance; installed: boolean; error?: string } | null>
 }
 
 const EMPTY_STATE: LaunchState = { running: false, logs: [], progress: null }
+
+/**
+ * Electron prefixes IPC failures with the handler name, and filesystem errors
+ * include the player's full install path. Show an actionable message instead
+ * of leaking that path into the UI.
+ */
+function readableError(err: any, fallback: string) {
+  const raw = String(err?.message ?? fallback)
+  const message = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
+  if (/\b(EEXIST|EACCES|EPERM|ENOENT|ENOSPC|EBUSY)\b/.test(message) || /[A-Za-z]:[\\/]/.test(message)) {
+    return 'The launcher could not write the game files. Close Minecraft, check that the folder is writable, and try again.'
+  }
+  return message || fallback
+}
 
 const FALLBACK_SETTINGS: Settings = {
   username: 'Player',
@@ -343,7 +357,7 @@ export default function App() {
   }, [])
 
   const install = useCallback(
-    async (instanceId: string) => {
+    async (instanceId: string): Promise<{ ok: boolean; error?: string }> => {
       setStates((prev) => ({
         ...prev,
         [instanceId]: { ...(prev[instanceId] ?? EMPTY_STATE), progress: { stage: 'Starting', current: 0, total: 1 } },
@@ -353,9 +367,9 @@ export default function App() {
         notify('Installation complete', 'success')
         await refresh()
         await refreshDownloads()
-        return true
+        return { ok: true }
       } catch (err: any) {
-        const message = err?.message ?? 'Installation failed'
+        const message = readableError(err, 'Installation failed')
         if (/abort|cancel/i.test(message)) notify('Installation cancelled', 'info')
         else notify(message, 'error')
         setStates((prev) => ({
@@ -363,7 +377,7 @@ export default function App() {
           [instanceId]: { ...(prev[instanceId] ?? EMPTY_STATE), progress: null },
         }))
         await refreshDownloads()
-        return false
+        return { ok: false, error: message }
       }
     },
     [notify, refresh, refreshDownloads],
@@ -417,13 +431,13 @@ export default function App() {
         await refresh()
         if (input.install) {
           // Only report success once every file is actually on disk. A failed
-          // download keeps the version so it can be retried from its page.
-          const installed = await install(instance.id)
-          return { instance, installed }
+          // download keeps the version so the chooser can offer a retry.
+          const result = await install(instance.id)
+          return { instance, installed: result.ok, error: result.error }
         }
         return { instance, installed: true }
       } catch (err: any) {
-        notify(err?.message ?? 'Could not install this version', 'error')
+        notify(readableError(err, 'Could not install this version'), 'error')
         return null
       }
     },

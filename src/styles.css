@@ -1364,7 +1364,13 @@ select.select {
   display: flex;
   gap: 10px;
   justify-content: flex-end;
-  margin-top: 20px;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 20px -22px -22px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(16, 14, 30, 0.92), #100e1e 38%);
 }
 .modal .loader-row {
   display: flex;

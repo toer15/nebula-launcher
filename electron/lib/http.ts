@@ -1,8 +1,9 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { app } from 'electron'
 
-export const USER_AGENT = 'NebulaLauncher/1.4.0 (Electron; Minecraft launcher)'
+export const USER_AGENT = `NebulaLauncher/${app.getVersion()} (Electron; Minecraft launcher)`
 
 export async function fetchJson<T = any>(url: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
@@ -60,7 +61,9 @@ export async function downloadFile(url: string, dest: string, opts: DownloadOpti
     if (stat.size > 0) return
   }
 
-  const tmp = `${dest}.part`
+  // Concurrent installs can share a library or asset. A per-attempt temp name
+  // keeps them from truncating each other's .part file.
+  const tmp = `${dest}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.part`
   let lastError: unknown
 
   // An install touches thousands of files, so one dropped connection must not
