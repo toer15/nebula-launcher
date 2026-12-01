@@ -43,6 +43,14 @@ export type DownloadOptions = {
   onBytes?: (bytes: number) => void
   signal?: AbortSignal
   skipExisting?: boolean
+  /** Expected SHA-1 of the finished file, verified before it is kept. */
+  sha1?: string
+}
+
+const DOWNLOAD_ATTEMPTS = 3
+
+function delay(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms))
 }
 
 export async function downloadFile(url: string, dest: string, opts: DownloadOptions = {}): Promise<void> {
@@ -53,29 +61,53 @@ export async function downloadFile(url: string, dest: string, opts: DownloadOpti
   }
 
   const tmp = `${dest}.part`
-  const res = await fetch(url, { signal: opts.signal, headers: { 'User-Agent': USER_AGENT } })
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} — ${url}`)
-  if (!res.body) throw new Error(`Empty response body — ${url}`)
+  let lastError: unknown
 
-  const reader = (res.body as any).getReader()
-  const ws = fs.createWriteStream(tmp)
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (opts.signal?.aborted) throw new Error('Download cancelled')
-      const buf = Buffer.from(value)
-      if (!ws.write(buf)) await new Promise<void>((r) => ws.once('drain', () => r()))
-      opts.onBytes?.(buf.length)
+  // An install touches thousands of files, so one dropped connection must not
+  // fail the whole version. Retry transient failures a few times instead of
+  // leaving the version half-installed after a single bad request.
+  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
+    if (opts.signal?.aborted) throw new Error('Download cancelled')
+
+    let ws: fs.WriteStream | null = null
+    try {
+      const res = await fetch(url, { signal: opts.signal, headers: { 'User-Agent': USER_AGENT } })
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} — ${url}`)
+      if (!res.body) throw new Error(`Empty response body — ${url}`)
+
+      const reader = (res.body as any).getReader()
+      const stream = fs.createWriteStream(tmp)
+      ws = stream
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (opts.signal?.aborted) throw new Error('Download cancelled')
+        const buf = Buffer.from(value)
+        if (!stream.write(buf)) await new Promise<void>((r) => stream.once('drain', () => r()))
+        opts.onBytes?.(buf.length)
+      }
+      await new Promise<void>((resolve, reject) => stream.end((err?: Error | null) => (err ? reject(err) : resolve())))
+
+      if (opts.sha1) {
+        const actual = await sha1File(tmp)
+        if (actual.toLowerCase() !== opts.sha1.toLowerCase()) {
+          await fs.promises.rm(tmp, { force: true }).catch(() => {})
+          throw new Error(`Checksum mismatch for ${path.basename(dest)}`)
+        }
+      }
+
+      await fs.promises.rename(tmp, dest)
+      return
+    } catch (err) {
+      ws?.destroy()
+      await fs.promises.rm(tmp, { force: true }).catch(() => {})
+      lastError = err
+      if (opts.signal?.aborted || attempt === DOWNLOAD_ATTEMPTS) break
+      await delay(400 * attempt)
     }
-    await new Promise<void>((resolve, reject) => ws.end((err?: Error | null) => (err ? reject(err) : resolve())))
-  } catch (err) {
-    ws.destroy()
-    await fs.promises.rm(tmp, { force: true }).catch(() => {})
-    throw err
   }
 
-  await fs.promises.rename(tmp, dest)
+  throw lastError instanceof Error ? lastError : new Error(`Download failed — ${url}`)
 }
 
 export async function runPool<T>(

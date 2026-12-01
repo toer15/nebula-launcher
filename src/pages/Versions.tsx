@@ -109,6 +109,15 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
     return set
   }, [ctx.instances])
 
+  const installingVersions = useMemo(() => {
+    const set = new Set<string>()
+    for (const instance of ctx.instances) {
+      const progress = ctx.states[instance.id]?.progress
+      if (progress && progress.stage !== 'Done' && progress.stage !== 'Error') set.add(instance.mcVersion)
+    }
+    return set
+  }, [ctx.instances, ctx.states])
+
   const instanceFor = (version: string) =>
     ctx.instances.find((entry) => entry.mcVersion === version && entry.installed)
 
@@ -449,6 +458,7 @@ export default function Versions({ ctx, query }: { ctx: AppContext; query: strin
                 version={version}
                 installed={installedVersions.has(version.id)}
                 downloaded={downloaded.has(version.id)}
+                busy={installingVersions.has(version.id)}
                 onOpen={openVersion}
                 onInstall={installVersion}
                 onPlay={playVersion}

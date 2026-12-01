@@ -183,12 +183,13 @@ async function runInstaller(
   fallbackId: string,
   mcVersion: string,
   onDetail?: (detail: string) => void,
+  signal?: AbortSignal,
 ): Promise<string> {
   const cacheDir = path.join(metaDir(), 'installers')
   fs.mkdirSync(cacheDir, { recursive: true })
   const jar = path.join(cacheDir, fileName)
   onDetail?.('Downloading loader installer…')
-  await downloadFile(jarUrl, jar, { skipExisting: false })
+  await downloadFile(jarUrl, jar, { skipExisting: false, signal })
 
   const bundledId = installBundledForgeProfile(jar)
   if (bundledId) {
@@ -204,8 +205,12 @@ async function runInstaller(
     await execFileAsync(java.path, ['-jar', jar, '--installClient', metaDir()], {
       cwd: metaDir(),
       timeout: 8 * 60 * 1000,
+      // Cancelling the install must also terminate the Java installer, not
+      // just stop waiting for it. execFile kills the child on abort.
+      signal,
     })
   } catch (err: any) {
+    if (signal?.aborted) throw new Error('Installation cancelled')
     const output = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`.trim()
     if (!fs.existsSync(path.join(versionsDir(), expectedId, `${expectedId}.json`))) {
       throw new Error(`Loader installer failed. ${output.slice(-800)}`)
@@ -247,6 +252,7 @@ export async function installLoader(
   mcVersion: string,
   loaderVersion: string,
   onDetail?: (detail: string) => void,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (loader === 'vanilla') return mcVersion
   if (loader === 'fabric' || loader === 'quilt') {
@@ -257,7 +263,7 @@ export async function installLoader(
     const id = `${mcVersion}-forge-${loaderVersion}`
     const artifact = await forgeArtifactVersion(mcVersion, loaderVersion)
     const url = `https://maven.minecraftforge.net/net/minecraftforge/forge/${artifact}/forge-${artifact}-installer.jar`
-    return runInstaller(url, `forge-${artifact}-installer.jar`, id, mcVersion, onDetail)
+    return runInstaller(url, `forge-${artifact}-installer.jar`, id, mcVersion, onDetail, signal)
   }
   if (loader === 'neoforge') {
     const id = `neoforge-${loaderVersion}`
@@ -265,7 +271,7 @@ export async function installLoader(
     const artifact = legacy ? `${mcVersion}-${loaderVersion}` : loaderVersion
     const group = legacy ? 'forge' : 'neoforge'
     const url = `https://maven.neoforged.net/releases/net/neoforged/${group}/${artifact}/${group}-${artifact}-installer.jar`
-    return runInstaller(url, `${group}-${artifact}-installer.jar`, id, mcVersion, onDetail)
+    return runInstaller(url, `${group}-${artifact}-installer.jar`, id, mcVersion, onDetail, signal)
   }
   throw new Error(`Unsupported loader: ${loader}`)
 }

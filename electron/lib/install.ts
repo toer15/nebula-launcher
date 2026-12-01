@@ -91,7 +91,7 @@ export async function installVersion(versionId: string, options: InstallOptions 
       fs.copyFileSync(options.clientJarSource, target)
     } else {
       onProgress({ stage: 'Downloading client', detail: `${versionId}.jar`, current: 0, total: 1 })
-      await downloadFile(version.downloads.client.url, target, { signal })
+      await downloadFile(version.downloads.client.url, target, { signal, sha1: version.downloads.client.sha1 })
     }
   }
 
@@ -109,12 +109,12 @@ export async function installVersion(versionId: string, options: InstallOptions 
       try {
         const dest = libraryPath(lib)
         const url = mavenUrl(lib)
-        if (dest && url) await downloadFile(url, dest, { signal })
+        if (dest && url) await downloadFile(url, dest, { signal, sha1: lib.downloads?.artifact?.sha1 })
         const classifier = nativeClassifier(lib)
         if (classifier && lib.downloads?.classifiers?.[classifier]) {
           const native = lib.downloads.classifiers[classifier]
           const nativeDest = path.join(librariesDir(), native.path)
-          await downloadFile(native.url, nativeDest, { signal })
+          await downloadFile(native.url, nativeDest, { signal, sha1: native.sha1 })
           await extractNatives(nativeDest, natives)
         }
       } catch (err: any) {
@@ -133,7 +133,7 @@ export async function installVersion(versionId: string, options: InstallOptions 
   if (version.assetIndex) {
     const indexFile = path.join(assetsDir(), 'indexes', `${version.assetIndex.id}.json`)
     onProgress({ stage: 'Downloading asset index', detail: version.assetIndex.id, current: 0, total: 1 })
-    await downloadFile(version.assetIndex.url, indexFile, { signal })
+    await downloadFile(version.assetIndex.url, indexFile, { signal, sha1: version.assetIndex.sha1 })
 
     const index = JSON.parse(fs.readFileSync(indexFile, 'utf8')) as {
       objects: Record<string, { hash: string; size: number }>
@@ -148,7 +148,7 @@ export async function installVersion(versionId: string, options: InstallOptions 
         const sub = obj.hash.slice(0, 2)
         const dest = path.join(assetsDir(), 'objects', sub, obj.hash)
         if (!fs.existsSync(dest)) {
-          await downloadFile(`${ASSET_BASE}/${sub}/${obj.hash}`, dest, { signal })
+          await downloadFile(`${ASSET_BASE}/${sub}/${obj.hash}`, dest, { signal, sha1: obj.hash })
         }
         done++
         if (done % 25 === 0 || done === entries.length) {
@@ -191,11 +191,20 @@ export async function installVersion(versionId: string, options: InstallOptions 
     const logFile = version.logging.client.file
     const dest = path.join(assetsDir(), 'log_configs', logFile.id)
     try {
-      await downloadFile(logFile.url, dest, { signal })
+      await downloadFile(logFile.url, dest, { signal, sha1: logFile.sha1 })
     } catch {
       /* non fatal */
     }
   }
+
+  // Only written once every step above succeeded. Completeness checks use it
+  // to avoid re-walking thousands of asset objects on every page load, while
+  // an interrupted install never gets one and is therefore never called ready.
+  fs.writeFileSync(
+    path.join(versionDir, '.nebula-complete'),
+    JSON.stringify({ versionId, completedAt: Date.now() }),
+    'utf8',
+  )
 
   onProgress({ stage: 'Ready', detail: versionId, current: 1, total: 1 })
 }
@@ -245,6 +254,26 @@ export async function isVersionComplete(versionId: string): Promise<boolean> {
   if (needsNatives) {
     const extracted = nativesDir(versionId)
     if (!fs.existsSync(extracted) || fs.readdirSync(extracted).length === 0) return false
+  }
+
+  // A completed install writes a marker after the asset phase. Without one
+  // (an older install or one cancelled during assets) verify every object the
+  // version references, since the client jar and libraries can be complete
+  // while the asset store is not.
+  const marker = path.join(versionsDir(), versionId, '.nebula-complete')
+  if (!fs.existsSync(marker) && version.assetIndex) {
+    const indexFile = path.join(assetsDir(), 'indexes', `${version.assetIndex.id}.json`)
+    if (!fs.existsSync(indexFile)) return false
+    try {
+      const index = JSON.parse(fs.readFileSync(indexFile, 'utf8')) as {
+        objects?: Record<string, { hash: string }>
+      }
+      for (const obj of Object.values(index.objects ?? {})) {
+        if (!fs.existsSync(path.join(assetsDir(), 'objects', obj.hash.slice(0, 2), obj.hash))) return false
+      }
+    } catch {
+      return false
+    }
   }
 
   const legacy = legacyAssetsId(version)

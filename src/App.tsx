@@ -78,20 +78,23 @@ export type AppContext = {
   refreshDownloads: () => Promise<void>
   openAccountSetup: () => void
   notify: (message: string, kind?: 'info' | 'success' | 'error') => void
-  install: (instanceId: string) => Promise<void>
+  install: (instanceId: string) => Promise<boolean>
   launch: (instanceId: string) => Promise<void>
   stop: (instanceId: string) => Promise<void>
   states: Record<string, LaunchState>
   openCreate: (mcVersion?: string) => void
   openProject: (id: string, kind: string) => void
-  createInstance: (input: {
-    name: string
-    mcVersion: string
-    loader: string
-    loaderVersion?: string
-    iconUrl?: string
-    install: boolean
-  }) => Promise<Instance | null>
+  createInstance: (
+    input: {
+      name: string
+      mcVersion: string
+      loader: string
+      loaderVersion?: string
+      iconUrl?: string
+      install: boolean
+    },
+    onCreated?: (instance: Instance) => void,
+  ) => Promise<{ instance: Instance; installed: boolean } | null>
 }
 
 const EMPTY_STATE: LaunchState = { running: false, logs: [], progress: null }
@@ -350,13 +353,17 @@ export default function App() {
         notify('Installation complete', 'success')
         await refresh()
         await refreshDownloads()
+        return true
       } catch (err: any) {
-        notify(err?.message ?? 'Installation failed', 'error')
+        const message = err?.message ?? 'Installation failed'
+        if (/abort|cancel/i.test(message)) notify('Installation cancelled', 'info')
+        else notify(message, 'error')
         setStates((prev) => ({
           ...prev,
           [instanceId]: { ...(prev[instanceId] ?? EMPTY_STATE), progress: null },
         }))
         await refreshDownloads()
+        return false
       }
     },
     [notify, refresh, refreshDownloads],
@@ -391,7 +398,10 @@ export default function App() {
   }, [])
 
   const createInstance = useCallback(
-    async (input: { name: string; mcVersion: string; loader: string; loaderVersion?: string; iconUrl?: string; install: boolean }) => {
+    async (
+      input: { name: string; mcVersion: string; loader: string; loaderVersion?: string; iconUrl?: string; install: boolean },
+      onCreated?: (instance: Instance) => void,
+    ) => {
       try {
         const instance = await window.nebula.instances.create({
           name: input.name,
@@ -400,12 +410,18 @@ export default function App() {
           loaderVersion: input.loaderVersion,
           iconUrl: input.iconUrl,
         })
+        // Let the chooser know which version it started before the long
+        // download begins, so it can show that install's progress and cancel
+        // that exact download instead of guessing from a global list.
+        onCreated?.(instance)
         await refresh()
         if (input.install) {
-          await install(instance.id)
+          // Only report success once every file is actually on disk. A failed
+          // download keeps the version so it can be retried from its page.
+          const installed = await install(instance.id)
+          return { instance, installed }
         }
-        notify(`Installed ${instance.name}`, 'success')
-        return instance
+        return { instance, installed: true }
       } catch (err: any) {
         notify(err?.message ?? 'Could not install this version', 'error')
         return null

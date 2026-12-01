@@ -127,12 +127,13 @@ export function registerIpc() {
       for (const entry of fs.readdirSync(localVersions, { withFileTypes: true })) {
         if (!entry.isDirectory() || !known.has(entry.name)) continue
         const dir = path.join(localVersions, entry.name)
-        if (
-          fs.existsSync(path.join(dir, `${entry.name}.json`)) ||
-          fs.existsSync(path.join(dir, `${entry.name}.jar`))
-        ) {
-          downloaded.add(entry.name)
-        }
+        const hasJson = fs.existsSync(path.join(dir, `${entry.name}.json`))
+        const hasJar = fs.existsSync(path.join(dir, `${entry.name}.jar`))
+        if (!hasJson || !hasJar) continue
+        // Opening a version's details saves its metadata without downloading
+        // anything, so a JSON file alone must never count as downloaded.
+        // Require the client jar and every library the version needs.
+        if (await isVersionComplete(entry.name)) downloaded.add(entry.name)
       }
     } catch {
       /* no local versions yet */
@@ -183,6 +184,7 @@ export function registerIpc() {
   ipcMain.handle('install:start', async (event, instanceId: string) => {
     const instance = getInstance(instanceId)
     if (!instance) throw new Error('Instance not found.')
+    if (installs.has(instanceId)) throw new Error('This version is already being installed.')
 
     const controller = new AbortController()
     installs.set(instanceId, controller)
@@ -216,8 +218,12 @@ export function registerIpc() {
       let versionId = instance.mcVersion
       if (instance.loader !== 'vanilla' && loaderVersion) {
         send({ stage: 'Installing loader', detail: `${instance.loader} ${loaderVersion}`, current: 0, total: 1 })
-        versionId = await installLoader(instance.loader, instance.mcVersion, loaderVersion, (detail) =>
-          send({ stage: 'Installing loader', detail, current: 0, total: 1 }),
+        versionId = await installLoader(
+          instance.loader,
+          instance.mcVersion,
+          loaderVersion,
+          (detail) => send({ stage: 'Installing loader', detail, current: 0, total: 1 }),
+          controller.signal,
         )
         await installVersion(versionId, {
           onProgress: send,

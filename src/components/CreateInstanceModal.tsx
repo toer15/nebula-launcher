@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Loader2 } from 'lucide-react'
 import Modal from './Modal'
 import type { AppContext } from '../App'
@@ -53,6 +53,7 @@ export default function CreateInstanceModal({
   onClose: () => void
 }) {
   const [name, setName] = useState('')
+  const [nameEdited, setNameEdited] = useState(false)
   const [mcVersion, setMcVersion] = useState(initialVersion ?? '')
   const [versions, setVersions] = useState<{ id: string; type: string }[]>([])
   const [versionSearch, setVersionSearch] = useState('')
@@ -64,6 +65,8 @@ export default function CreateInstanceModal({
   const [loadingLoaders, setLoadingLoaders] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copyFrom, setCopyFrom] = useState('')
+  const [createdId, setCreatedId] = useState<string | null>(null)
+  const canceledRef = useRef(false)
 
   const copySources = ctx.instances.filter((entry) => entry.installed)
   const fixedVersion = Boolean(initialVersion)
@@ -119,13 +122,31 @@ export default function CreateInstanceModal({
   }, [loader, mcVersion])
 
   useEffect(() => {
-    if (!name && mcVersion) {
-      const label = loader === 'vanilla' ? `Minecraft ${mcVersion}` : `${loader} ${mcVersion}`
-      setName(label)
-    }
-  }, [mcVersion, loader])
+    // Keep the suggested name in sync with the chosen version and loader,
+    // but never overwrite a name the player typed themselves.
+    if (nameEdited || !mcVersion) return
+    setName(loader === 'vanilla' ? `Minecraft ${mcVersion}` : `${loader} ${mcVersion}`)
+  }, [mcVersion, loader, nameEdited])
 
   const loaderReady = loader === 'vanilla' || (!loadingLoaders && Boolean(loaderVersion))
+  const activeInstall = busy && createdId
+    ? ctx.downloads.find((entry) => entry.instanceId === createdId && entry.status === 'active')
+    : undefined
+  const installPercent = activeInstall
+    ? Math.round(Math.min(1, Math.max(0, activeInstall.progress)) * 100)
+    : 0
+
+  const cancelInstall = async () => {
+    if (!createdId) return
+    canceledRef.current = true
+    try {
+      await window.nebula.install.cancel(createdId)
+    } catch {
+      /* the install may have just finished */
+    }
+    setBusy(false)
+    onClose()
+  }
 
   const submit = async () => {
     if (!mcVersion) return
@@ -139,17 +160,25 @@ export default function CreateInstanceModal({
     }
     setBusy(true)
     setError(null)
+    setCreatedId(null)
+    canceledRef.current = false
     try {
-      const instance = await ctx.createInstance({
-        name: name || `Minecraft ${mcVersion}`,
-        mcVersion,
-        loader,
-        loaderVersion: loader === 'vanilla' ? undefined : loaderVersion,
-        install: true,
-      })
-      if (instance) {
-        if (copyFrom) {
-          const count = await window.nebula.instances.copyContent(copyFrom, instance.id)
+      const result = await ctx.createInstance(
+        {
+          name: name || `Minecraft ${mcVersion}`,
+          mcVersion,
+          loader,
+          loaderVersion: loader === 'vanilla' ? undefined : loaderVersion,
+          install: true,
+        },
+        (created) => setCreatedId(created.id),
+      )
+      // Cancel closes the dialog and leaves the unfinished version in the
+      // library, where its Install button can resume the download.
+      if (canceledRef.current) return
+      if (result) {
+        if (copyFrom && result.installed) {
+          const count = await window.nebula.instances.copyContent(copyFrom, result.instance.id)
           ctx.notify(
             count > 0
               ? `Added ${count} item${count === 1 ? '' : 's'} from ${copySources.find((entry) => entry.id === copyFrom)?.name ?? 'that version'}`
@@ -158,12 +187,12 @@ export default function CreateInstanceModal({
           )
         }
         onClose()
-        ctx.navigate({ name: 'instance', id: instance.id })
+        ctx.navigate({ name: 'instance', id: result.instance.id })
       }
     } catch (err: any) {
       setError(err?.message ?? 'Could not install this version')
     } finally {
-      setBusy(false)
+      if (!canceledRef.current) setBusy(false)
     }
   }
 
@@ -175,16 +204,20 @@ export default function CreateInstanceModal({
           ? 'Choose a name and an optional mod loader — the version is already picked.'
           : 'Pick a Minecraft version and an optional mod loader.'
       }
-      onClose={onClose}
+      onClose={() => {
+        // Keep the dialog (and its progress) on screen until the install
+        // finishes; the install runs in the main process either way.
+        if (!busy) onClose()
+      }}
       width={600}
       footer={
         <>
-          <button className="btn ghost" onClick={onClose} disabled={busy}>
-            Cancel
+          <button className="btn ghost" onClick={busy ? cancelInstall : onClose} disabled={busy && !activeInstall}>
+            {busy ? 'Cancel install' : 'Cancel'}
           </button>
           <button className="btn primary" onClick={submit} disabled={busy || !mcVersion || !loaderReady}>
             {busy ? <Loader2 size={14} className="spin" /> : null}
-            {busy ? 'Creating…' : 'Create & install'}
+            {busy ? 'Installing…' : 'Create & install'}
           </button>
         </>
       }
@@ -195,9 +228,35 @@ export default function CreateInstanceModal({
         </div>
       )}
 
+      {busy && activeInstall && (
+        <div className="install-panel" aria-live="polite" style={{ position: 'sticky', top: 0, zIndex: 2 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+            <strong>{activeInstall.stage}</strong>
+            <span>{installPercent}%</span>
+          </div>
+          <div className={`progress${installPercent < 100 ? ' indeterminate' : ''}`}>
+            <i style={{ width: `${installPercent}%` }} />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+            <span>{activeInstall.detail}</span>
+            <button className="btn ghost sm" onClick={cancelInstall}>
+              Cancel install
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="field">
         <label>Name</label>
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Minecraft 1.21.4" />
+        <input
+          className="input"
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value)
+            setNameEdited(true)
+          }}
+          placeholder="Minecraft 1.21.4"
+        />
       </div>
 
       {fixedVersion ? (
